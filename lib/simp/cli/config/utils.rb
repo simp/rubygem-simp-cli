@@ -150,12 +150,9 @@ class Simp::Cli::Config::Utils
       require 'digest/sha1'
       require 'base64'
 
-      # Ruby 1.8.7 hack to do Random.new.bytes(4):
-      salt ||= begin
-        x = ''
-        4.times { x += (rand * 255).floor.chr }
-        x
-      end
+      require 'securerandom'
+
+      salt ||= SecureRandom.random_bytes(4)
       salt.force_encoding('UTF-8') if salt.encoding.name == 'ASCII-8BIT'
 
       digest = Digest::SHA1.digest(string + salt)

@@ -44,7 +44,7 @@ end
 
 %global gemdir /usr/share/simp/ruby
 %global geminstdir %{gemdir}/gems/%{gemname}-%{version}
-%global cli_version 8.0.0
+%global cli_version 8.0.2
 %global highline_version 2.1.0
 
 # gem2ruby's method of installing gems into mocked build roots will blow up
@@ -189,6 +189,13 @@ EOM
 %doc %{gemdir}/doc
 
 %changelog
+* Tue Dec 08 2026 Steven Pritchard <steve@sicura.us> - 8.0.2
+- Generate passwords (`simp config`, `simp passgen`) and OpenLDAP `{SSHA}`
+  hash salts with SecureRandom instead of Kernel#rand
+- Generated passwords can now include the last character of each character
+  set (`9` and `~`), and no longer alternate between alphanumeric and
+  special characters in a fixed pattern
+
 * Tue Aug 25 2026 Steven Pritchard <steve@sicura.us> - 8.0.0
 - Replace the legacy `puppet` gem runtime dependency with `openvox` >= 8,
   < 10 (OpenVox 8 and 9)

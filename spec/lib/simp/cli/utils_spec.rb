@@ -140,6 +140,61 @@ describe Simp::Cli::Utils do
       end
     end
 
+    context 'with SecureRandom' do
+      let(:alnum) { ('a'..'z').to_a + ('A'..'Z').to_a + ('0'..'9').to_a }
+      let(:safe) { ['@', '%', '-', '_', '+', '=', '~'] }
+
+      it 'chooses every character with SecureRandom, not Kernel#rand' do
+        expect(SecureRandom).to receive(:random_number).at_least(32).times.and_call_original
+
+        srand(1)
+        first = described_class.generate_password(32, 1, false, 10, false)
+        srand(1)
+        second = described_class.generate_password(32, 1, false, 10, false)
+        expect(first).not_to eq second
+      end
+
+      it 'can choose the last character of each character list' do
+        allow(SecureRandom).to receive(:random_number) { |n| n - 1 }
+
+        expect(described_class.generate_password(8, 0, false, 10, false)).to eq '9' * 8
+        expect(described_class.generate_password(8, 1, true, 10, false)).to eq '~' * 8
+        expect(described_class.generate_password(8, 2, true, 10, false)).to eq '~' * 8
+        expect(described_class.generate_password(8, 1, false, 10, false)).to eq "9#{'~' * 6}9"
+      end
+
+      it 'can choose every allowed character' do
+        seen = Array.new(200) { described_class.generate_password(32, 1, false, 10, false) }.join.chars.uniq
+        expect(seen).to match_array(alnum + safe)
+      end
+
+      it 'does not alternate character classes in a fixed pattern' do
+        patterns = Array.new(20) do
+          described_class.generate_password(32, 1, false, 10, false).chars.map { |c| safe.include?(c) }
+        end
+        expect(patterns.uniq.size).to be > 1
+      end
+
+      [3, 4, 32].each do |length|
+        it "always includes both classes, alphanumeric at both ends, with length #{length}" do
+          50.times do
+            result = described_class.generate_password(length, 1, false, 10, false)
+            expect(result.length).to eq length
+            expect(alnum).to include(result[0], result[-1])
+            expect(result.chars.any? { |c| safe.include?(c) }).to be true
+          end
+        end
+      end
+
+      it 'returns an alphanumeric password when too short for both classes' do
+        [0, 1, 2].each do |length|
+          result = described_class.generate_password(length, 1, false, 0, false)
+          expect(result.length).to eq length
+          expect(result.chars - alnum).to be_empty
+        end
+      end
+    end
+
     context 'errors' do
       it 'fails when password generation times out' do
         allow(Timeout).to receive(:timeout).with(20).and_raise(
