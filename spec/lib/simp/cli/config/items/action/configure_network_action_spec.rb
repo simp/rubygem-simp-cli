@@ -4,13 +4,9 @@ require 'simp/cli/config/items/action/configure_network_action'
 require_relative '../spec_helper'
 
 describe Simp::Cli::Config::Item::ConfigureNetworkAction do
-  before :each do
-    stub_const('Simp::Cli::SIMP_MODULES_INSTALL_PATH', '')
-    @puppet_env_info = {
-      :puppet_config => { 'modulepath' => '/some/module/path' }
-    }
-    @ci = described_class.new(@puppet_env_info)
-    @cmd_prefix = [
+  let(:nmcli) { '/usr/bin/nmcli' }
+  let(:cmd_prefix) do
+    [
       'FACTER_ipaddress=XXX',
       'puppet apply',
       '--modulepath=/some/module/path',
@@ -18,97 +14,175 @@ describe Simp::Cli::Config::Item::ConfigureNetworkAction do
     ].join(' ')
   end
 
-  # TODO: test successes with acceptance tests
-  describe '#apply' do
-    before(:each) do
-      @cli_network_interface = Simp::Cli::Config::Item::CliNetworkInterface.new(@puppet_env_info)
-      @cli_network_interface.value = 'ethFake'
-      expect(@ci).to receive(:get_item).with('cli::network::interface').and_return(@cli_network_interface)
-    end
+  before :each do
+    stub_const('Simp::Cli::SIMP_MODULES_INSTALL_PATH', '')
+    @puppet_env_info = {
+      :puppet_config => { 'modulepath' => '/some/module/path' }
+    }
+    @ci = described_class.new(@puppet_env_info)
+    allow(Simp::Cli::Utils).to receive(:show_wait_spinner).and_yield
+    allow(Facter).to receive(:clear)
+  end
 
+  # Stubs what nmcli reports for eth0; +uuid+ nil means no active profile
+  def stub_nmcli(type: 'ethernet', uuid: nil, id: nil, filename: nil)
+    allow(Facter::Core::Execution).to receive(:which).with('nmcli').and_return(nmcli)
+    allow(@ci).to receive(:run_command)
+      .with("#{nmcli} -g GENERAL.TYPE,GENERAL.CON-UUID device show eth0", true)
+      .and_return({ status: true, stdout: "#{type}\n#{uuid}\n", stderr: '' })
+    return unless uuid
+
+    allow(@ci).to receive(:run_command)
+      .with("#{nmcli} -g connection.id connection show uuid #{uuid}", true)
+      .and_return({ status: true, stdout: "#{id}\n", stderr: '' })
+    allow(@ci).to receive(:run_command)
+      .with("#{nmcli} -g UUID,FILENAME connection show", true)
+      .and_return({ status: true, stdout: "00000000-0000-0000-0000-000000000000:/etc/NetworkManager/system-connections/other.nmconnection\n#{uuid}:#{filename}\n", stderr: '' })
+  end
+
+  # Stubs 'puppet apply', capturing the manifest it is given
+  def stub_apply(result = true)
+    allow(@ci).to receive(:execute) do |cmd|
+      expect(cmd).to start_with("#{cmd_prefix} ")
+      @manifest = File.read(cmd.split.last)
+      result
+    end
+  end
+
+  def stub_ipaddress(ipaddress)
+    allow(Facter).to receive(:value).with('ipaddress_eth0').and_return(ipaddress)
+  end
+
+  describe '#apply' do
     context 'static' do
       before(:each) do
-        @cli_network_dhcp = Simp::Cli::Config::Item::CliNetworkDHCP.new(@puppet_env_info)
-        @cli_network_dhcp.value = 'static'
-
-        @ci.config_items = init_config_items({ 'network::dhcp' => @cli_network_dhcp.value })
-
-        @cli_network_ipaddress = Simp::Cli::Config::Item::CliNetworkIPAddress.new(@puppet_env_info)
-        @cli_network_ipaddress.value = '1.2.3.4'
-
-        @cli_network_hostname = Simp::Cli::Config::Item::CliNetworkHostname.new(@puppet_env_info)
-        @cli_network_hostname.value = 'foo.bar.baz'
-
-        @cli_network_netmask = Simp::Cli::Config::Item::CliNetworkNetmask.new(@puppet_env_info)
-        @cli_network_netmask.value = '255.255.255.0'
-
-        @cli_network_gateway = Simp::Cli::Config::Item::CliNetworkGateway.new(@puppet_env_info)
-        @cli_network_gateway.value = '1.0.0.1'
-
-        @simp_options_dns_search = Simp::Cli::Config::Item::SimpOptionsDNSSearch.new(@puppet_env_info)
-        @simp_options_dns_search.value = ['dns.bar.baz']
-
-        @simp_options_dns_servers = Simp::Cli::Config::Item::SimpOptionsDNSServers.new(@puppet_env_info)
-        @simp_options_dns_servers.value = ['1.1.1.1', '1.1.1.2']
-
-        expect(@ci).to receive(:get_item).with('cli::network::dhcp').and_return(@cli_network_dhcp)
-        expect(@ci).to receive(:get_item).with('cli::network::ipaddress').and_return(@cli_network_ipaddress)
-        expect(@ci).to receive(:get_item).with('cli::network::hostname').and_return(@cli_network_hostname)
-        expect(@ci).to receive(:get_item).with('cli::network::netmask').and_return(@cli_network_netmask)
-        expect(@ci).to receive(:get_item).with('cli::network::gateway').and_return(@cli_network_gateway)
-        expect(@ci).to receive(:get_item).with('simp_options::dns::search').and_return(@simp_options_dns_search)
-        expect(@ci).to receive(:get_item).with('simp_options::dns::servers').and_return(@simp_options_dns_servers)
-
-        @ci.config_items = init_config_items({ 'network::dhcp' => 'static' })
+        @ci.config_items = init_config_items
+        stub_nmcli
+        stub_apply
+        stub_ipaddress('10.0.71.50')
       end
 
-      it 'sets applied_status to :failed when puppet apply fails to configure network' do
-        cmd = [
-          @cmd_prefix,
-          "-e \"network::eth{'#{@cli_network_interface.value}': bootproto => 'none', onboot => true, ipaddr => '#{@cli_network_ipaddress.value}', netmask => '#{@cli_network_netmask.value}', gateway => '#{@cli_network_gateway.value}' } class{ 'resolv': resolv_domain => '#{@cli_network_hostname.value.split('.')[1..].join('.')}', servers => ['#{@simp_options_dns_servers.value.join("','")}'], search => ['#{@simp_options_dns_search.value.join("','")}'], named_autoconf => false, }\"",
-        ].join(' ')
-        expect(@ci).to receive(:execute).with(cmd).and_return(false)
+      it 'applies an nm::connection with a manual address, and resolv' do
+        @ci.apply
 
+        expect(@ci.applied_status).to eq :succeeded
+        expect(@manifest).to eq(<<~MANIFEST)
+          nm::connection { 'eth0':
+            content        => { 'connection' => { 'id' => 'eth0', 'type' => 'ethernet', 'interface-name' => 'eth0' }, 'ethernet' => {}, 'ipv4' => { 'method' => 'manual', 'address1' => '10.0.71.50/24,10.0.71.1' }, 'ipv6' => { 'method' => 'auto' } },
+            activate       => true,
+            replaces_ifcfg => 'eth0',
+          }
+          class { 'resolv':
+            resolv_domain  => 'mytest.local',
+            servers        => ['10.0.71.7', '8.8.8.8'],
+            search         => ['mytest.local'],
+            named_autoconf => false,
+          }
+        MANIFEST
+      end
+
+      it 'converts the netmask to a prefix length' do
+        @ci.config_items['cli::network::netmask'].value = '255.255.240.0'
+        @ci.apply
+
+        expect(@manifest).to include("'address1' => '10.0.71.50/20,10.0.71.1'")
+      end
+
+      it 'sets applied_status to :failed when puppet apply fails' do
+        stub_apply(false)
         @ci.apply
 
         expect(@ci.applied_status).to eq :failed
       end
 
-      it 'puppets apply a network interface' do
-        cmd = [
-          @cmd_prefix,
-          "-e \"network::eth{'#{@cli_network_interface.value}': bootproto => 'none', onboot => true, ipaddr => '#{@cli_network_ipaddress.value}', netmask => '#{@cli_network_netmask.value}', gateway => '#{@cli_network_gateway.value}' } class{ 'resolv': resolv_domain => '#{@cli_network_hostname.value.split('.')[1..].join('.')}', servers => ['#{@simp_options_dns_servers.value.join("','")}'], search => ['#{@simp_options_dns_search.value.join("','")}'], named_autoconf => false, }\"",
-        ].join(' ')
-        expect(@ci).to receive(:execute).with(cmd).and_return(true)
+      it 'sets applied_status to :failed when the interface does not get the address' do
+        stub_ipaddress('10.0.71.99')
+        expect { @ci.apply }.to output(%r{eth0 has IP address 10.0.71.99, not 10.0.71.50}).to_stdout_from_any_process
 
-        @ci.apply
-
-        expect(@ci.applied_status).to eq :succeeded
+        expect(@ci.applied_status).to eq :failed
       end
     end
 
     context 'dhcp' do
-      it 'puppets apply a dhcp network interface' do
-        cli_network_dhcp = Simp::Cli::Config::Item::CliNetworkDHCP.new(@puppet_env_info)
-        cli_network_dhcp.value = 'dhcp'
+      before(:each) do
+        @ci.config_items = init_config_items('cli::network::dhcp' => 'dhcp')
+        stub_apply
+        stub_ipaddress('10.0.71.50')
+      end
 
-        @ci.config_items = init_config_items({ 'network::dhcp' => cli_network_dhcp.value })
-
-        expect(@ci).to receive(:get_item).with('cli::network::dhcp').and_return(cli_network_dhcp)
-
-        cmd = [
-          @cmd_prefix,
-          "-e \"network::eth{'#{@cli_network_interface.value}': bootproto => '#{cli_network_dhcp.value}', onboot => true}\"",
-        ].join(' ')
-        expect(@ci).to receive(:execute).with(cmd).and_return(true)
-
-        expect(Facter).to receive(:clear)
-        expect(Facter).to receive(:value).with("ipaddress_#{@cli_network_interface.value}").and_return('1.2.3.4')
-
+      it 'applies an nm::connection using DHCP, without resolv' do
+        stub_nmcli
         @ci.apply
 
         expect(@ci.applied_status).to eq :succeeded
+        expect(@manifest).to include("'ipv4' => { 'method' => 'auto' }")
+        expect(@manifest).not_to include('resolv')
       end
+
+      it 'rewrites an active keyfile profile in place' do
+        stub_nmcli(uuid: 'a4160000-3acc-5f60-ac5f-9d9011ab7c25',
+                   id: "cloud-init eth0's",
+                   filename: '/etc/NetworkManager/system-connections/cloud-init-eth0.nmconnection')
+        @ci.apply
+
+        expect(@manifest).to start_with("nm::connection { 'cloud-init-eth0':")
+        expect(@manifest).to include("'connection' => { 'id' => 'cloud-init eth0\\'s', 'type' => 'ethernet', 'interface-name' => 'eth0', " \
+                                     "'uuid' => 'a4160000-3acc-5f60-ac5f-9d9011ab7c25' }")
+        expect(@manifest).to include("replaces_ifcfg => 'eth0'")
+      end
+
+      it 'replaces an active ifcfg profile with a keyfile' do
+        stub_nmcli(uuid: '5fb06bd0-0bb0-7ffb-45f1-d6edd65f3e03',
+                   id: 'System eth0',
+                   filename: '/etc/sysconfig/network-scripts/ifcfg-System_eth0')
+        @ci.apply
+
+        expect(@manifest).to start_with("nm::connection { 'eth0':")
+        expect(@manifest).to include("'id' => 'System eth0'")
+        expect(@manifest).to include("'uuid' => '5fb06bd0-0bb0-7ffb-45f1-d6edd65f3e03'")
+        expect(@manifest).to include("replaces_ifcfg => 'System_eth0'")
+      end
+
+      it 'writes a new profile when the active one is not stored on disk' do
+        stub_nmcli(uuid: '11111111-2222-3333-4444-555555555555',
+                   id: 'Wired connection 1',
+                   filename: '/run/NetworkManager/system-connections/Wired connection 1.nmconnection')
+        @ci.apply
+
+        expect(@manifest).to start_with("nm::connection { 'eth0':")
+        expect(@manifest).to include("'id' => 'eth0'")
+        expect(@manifest).not_to include('uuid')
+      end
+
+      it 'writes a new profile when nmcli is not installed' do
+        allow(Facter::Core::Execution).to receive(:which).with('nmcli').and_return(nil)
+        @ci.apply
+
+        expect(@ci.applied_status).to eq :succeeded
+        expect(@manifest).to start_with("nm::connection { 'eth0':")
+      end
+
+      it 'refuses to configure a device that is not ethernet' do
+        stub_nmcli(type: 'bond')
+        expect(@ci).not_to receive(:execute)
+        expect { @ci.apply }.to output(%r{eth0 is a NetworkManager 'bond' device}).to_stdout_from_any_process
+
+        expect(@ci.applied_status).to eq :failed
+      end
+
+      it 'sets applied_status to :failed when the interface gets no address' do
+        stub_nmcli
+        stub_ipaddress(nil)
+        expect { @ci.apply }.to output(%r{Failed to obtain IP address for eth0 from DHCP}).to_stdout_from_any_process
+
+        expect(@ci.applied_status).to eq :failed
+      end
+    end
+  end
+
+  describe '#unescape_nmcli' do
+    it 'removes the escaping from nmcli terse output' do
+      expect(@ci.unescape_nmcli('a\\:b\\\\c')).to eq 'a:b\\c'
     end
   end
 
@@ -122,7 +196,7 @@ describe Simp::Cli::Config::Item::ConfigureNetworkAction do
   def init_config_items(extra_answers = {})
     answers = {}
     things  = {
-      'CliNetworkInterface' => 'oops',
+      'CliNetworkInterface' => 'eth0',
       'CliNetworkDHCP' => 'static',
       'CliNetworkHostname' => 'myhost.mytest.local',
       'CliNetworkIPAddress' => '10.0.71.50',
