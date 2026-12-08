@@ -25,7 +25,14 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     end
   end
 
+  # Matched against the agent's untranslated log message, so the agent runs
+  # with AGENT_ENV to keep that text stable
   CATALOG_ERROR_REGEX = %r{Could not retrieve catalog}.freeze
+
+  # Untranslated agent messages; C.UTF-8 rather than C keeps the agent's
+  # default encoding UTF-8.  LANGUAGE would otherwise override LC_ALL for
+  # message translation.
+  AGENT_ENV = { 'LC_ALL' => 'C.UTF-8', 'LANGUAGE' => nil }.freeze
 
   DEFAULT_PUPPETSERVER_WAIT_MINUTES = 5
 
@@ -653,6 +660,8 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     error("The final puppet agent run did not apply a catalog from the puppetserver (exit code #{run.exitstatus.inspect}).")
     error('This server has NOT been fully configured. Do not reboot it yet.')
     error("#{@logfile.path} contains the errors from the puppet agent runs.")
+    error('The puppet agent remains disabled. If you fix the errors without re-running')
+    error('`simp bootstrap`, run `puppet agent --enable` before `puppet agent -t`.')
     fail('Fix the errors and re-run `simp bootstrap`.')
   end
 
@@ -705,7 +714,7 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     if @track
       info('Track => ', 'cyan')
       begin
-        ::PTY.spawn(command) do |read, _write, pid|
+        ::PTY.spawn(AGENT_ENV, command) do |read, _write, pid|
           begin
             read.each do |line|
               print('#'.send(col.first)) unless @verbose
@@ -716,7 +725,12 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
             end
           rescue Errno::EIO
           end
-          exitstatus = Process.wait2(pid)[1].exitstatus
+          # Rescued here, so that the fallback below doesn't run the agent again
+          begin
+            exitstatus = Process.wait2(pid)[1].exitstatus
+          rescue SystemCallError => e
+            warn("Could not determine the exit code of #{command}:\n\t#{e.message}")
+          end
         end
       rescue PTY::ChildExited => e
         warn("#{command} exited unexpectedly:\n\t#{e.message}")
@@ -724,7 +738,7 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
       rescue StandardError
         # If we don't have a PTY, just run the command.
         debug('Running without a PTY!')
-        output, status = Open3.capture2e(command)
+        output, status = Open3.capture2e(AGENT_ENV, command)
         debug(output)
         linecount = output.split("\n").length
         exitstatus = status.exitstatus
@@ -734,7 +748,7 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
       info('Running, please wait ... ')
       $stdout.flush
       output, status = Simp::Cli::Utils.show_wait_spinner do
-        Open3.capture2e(command)
+        Open3.capture2e(AGENT_ENV, command)
       end
       debug(output)
       linecount = output.split("\n").length

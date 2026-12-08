@@ -120,7 +120,28 @@ describe 'Simp::Cli::Command::Bootstrap' do
           expect(run.linecount).to eq(3)
           expect(run.catalog_failed?).to be true
         end
+
+        it 'runs the command with an untranslated locale' do
+          language = ENV.fetch('LANGUAGE', nil)
+          ENV['LANGUAGE'] = 'de'
+          run = nil
+          expect {
+            run = @bootstrap.send(:track_output, 'test "$LC_ALL" = C.UTF-8 && test -z "$LANGUAGE"')
+          }.to output.to_stdout
+          expect(run.exitstatus).to eq(0)
+        ensure
+          ENV['LANGUAGE'] = language
+        end
       end
+    end
+
+    it 'does not re-run the command when its exit code cannot be determined' do
+      allow(Process).to receive(:wait2).and_raise(Errno::ECHILD)
+      expect(Open3).not_to receive(:capture2e)
+      run = nil
+      expect { run = @bootstrap.send(:track_output, 'exit 0') }.to output.to_stdout
+      expect(run.exitstatus).to be_nil
+      expect(run.catalog_failed?).to be true
     end
   end
 
@@ -145,7 +166,7 @@ describe 'Simp::Cli::Command::Bootstrap' do
       run = Simp::Cli::Commands::Bootstrap::AgentRun.new(10, 1, false)
       expect {
         expect { @bootstrap.send(:check_final_agent_run, run) }.to raise_error(Simp::Cli::ProcessingError)
-      }.to output(%r{exit code 1}).to_stdout_from_any_process
+      }.to output(%r{exit code 1.*puppet agent --enable}m).to_stdout_from_any_process
     end
   end
 end
