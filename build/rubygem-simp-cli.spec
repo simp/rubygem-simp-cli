@@ -44,7 +44,7 @@ end
 
 %global gemdir /usr/share/simp/ruby
 %global geminstdir %{gemdir}/gems/%{gemname}-%{version}
-%global cli_version 8.0.0
+%global cli_version 8.0.1
 %global highline_version 2.1.0
 
 # gem2ruby's method of installing gems into mocked build roots will blow up
@@ -189,6 +189,12 @@ EOM
 %doc %{gemdir}/doc
 
 %changelog
+* Tue Dec 08 2026 Mike Riddle <mike@sicura.us> - 8.0.1
+- `simp bootstrap` now fails, with a pointer to the bootstrap log, when the
+  final puppet agent run cannot retrieve a catalog from the puppetserver;
+  previously it reported success even when every run fell back to the cached
+  catalog
+
 * Tue Aug 25 2026 Steven Pritchard <steve@sicura.us> - 8.0.0
 - Replace the legacy `puppet` gem runtime dependency with `openvox` >= 8,
   < 10 (OpenVox 8 and 9)
