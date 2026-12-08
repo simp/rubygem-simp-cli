@@ -16,8 +16,8 @@ module Simp::Cli::Config
         Unable to verify YUM configuration for SIMP clients.
         Please manually verify prior to kickstarting SIMP clients.
 
-        See https://docs.puppet.com/puppet/latest/types/yumrepo.html for
-        a description of the Puppet native type for YUM repositories.
+        See https://forge.puppet.com/modules/puppetlabs/yumrepo_core for
+        a description of the yumrepo resource type for YUM repositories.
       DOC
 
       @warning_message_brief = 'Your SIMP client YUM configuration requires manual verification'

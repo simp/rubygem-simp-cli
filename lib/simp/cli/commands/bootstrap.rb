@@ -505,7 +505,7 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
       info('If this server has no registered agents, those certificates can be safely')
       info('removed. Otherwise, although removing them will ensure consistency, manual')
       info('steps may be required to ensure connectivity with existing Puppet clients.')
-      info('(See https://docs.puppet.com/puppet/latest/ssl_regenerate_certificates.html)')
+      info('(See https://docs.openvoxproject.org/openvox/latest/ssl_regenerate_certificates.html)')
       info('Regardless, if removed, new puppetserver certificates will be generated')
       info('automatically.')
       question = '> Do you wish to remove existing puppetserver certificates? (yes|no) '

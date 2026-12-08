@@ -21,18 +21,19 @@ module Simp::Cli::Config
       @warning_message_brief = 'Locking bootstrap due to possibly incomplete YUM config'
       @warning_message = <<DOC
 #{'#' * 72}
-When the SIMP server is installed from ISO, it is configured via
-/etc/yum.repos.d/simp_filesystem.repo and simp::yum class parameters
-to use local system (OS) and local SIMP repositories in /var/www/yum.
-Since /etc/yum.repos.d/simp_filesystem.repo does not exist on this
-system, you must manually set up your system and SIMP repositories and
-then set SIMP server configuration appropriately.  This must be done
-prior to 'simp bootstrap', or the boostrap will fail.
+This server has neither the SIMP ISO's local repositories
+(/etc/yum.repos.d/simp_filesystem.repo, serving /var/www/yum) nor
+Puppet-managed internet SIMP repositories, so you must set up the OS,
+SIMP, SIMP dependency and OpenVox repositories yourself (for example, a
+local mirror of packages.simp-project.com) and then set the SIMP server
+configuration appropriately.  This must be done prior to 'simp bootstrap', or the
+bootstrap will fail.
 
 Once you have successfully configured YUM and verified that
   1. 'repoquery -i kernel*' returns the correct OS repository
+     (typically BaseOS)
   2. 'repoquery -i httpd' returns the correct repository
-     (typically updates for EL7 and appstream for EL8)
+     (typically AppStream)
   3. 'repoquery -i simp' returns the correct SIMP repository
   4. 'repoquery -i --whatprovides puppet-agent' returns the correct
      OpenVox (or Puppet) repository
