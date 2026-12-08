@@ -6,8 +6,26 @@ require 'simp/cli/config/simp_puppet_env_helper'
 require 'highline/import'
 
 class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
+  require 'open3'
   require 'pty'
   require 'timeout'
+
+  # The outcome of one `puppet agent --detailed-exitcodes` run
+  AgentRun = Struct.new(:linecount, :exitstatus, :catalog_error) do
+    # 0 (no changes) and 2 (changes) are the only successful exit codes
+    def successful?
+      [0, 2].include?(exitstatus)
+    end
+
+    # The agent didn't apply a freshly compiled catalog: it couldn't run at
+    # all (exit 1, or killed), or it couldn't retrieve a catalog and fell back
+    # to the cached one (exit 4 or 6)
+    def catalog_failed?
+      exitstatus.nil? || exitstatus == 1 || catalog_error
+    end
+  end
+
+  CATALOG_ERROR_REGEX = %r{Could not retrieve catalog}.freeze
 
   DEFAULT_PUPPETSERVER_WAIT_MINUTES = 5
 
@@ -58,18 +76,18 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     agent_lockfile = "#{File.dirname(Simp::Cli::Utils.puppet_info[:config]['agent_disabled_lockfile'])}/bootstrap.lock"
 
     pupcmd = 'puppet agent --onetime --no-daemonize --no-show_diff --verbose ' \
-             "--no-splay --agent_disabled_lockfile=#{agent_lockfile} " \
+             "--detailed-exitcodes --no-splay --agent_disabled_lockfile=#{agent_lockfile} " \
              "--environment=#{Simp::Cli::BOOTSTRAP_PUPPET_ENV} " \
              "--serverport=#{@initial_puppetserver_port} --ca_port=#{@initial_puppetserver_port}"
 
     num_tagged_runs = 3
     info("Running puppet agent with --tags pupmod,simp up to #{num_tagged_runs} times...", 'cyan')
     pupcmd = "#{pupcmd} --tags pupmod,simp 2> /dev/null"
-    linecounts = []
+    tagged_runs = []
     (1..num_tagged_runs).each do |run_num|
       info("Tagged agent run #{run_num}:", 'cyan')
       # Tagged runs are against the bootstrap puppetserver port
-      linecounts << track_output(pupcmd, @initial_puppetserver_port)
+      tagged_runs << track_output(pupcmd, @initial_puppetserver_port)
 
       # As soon as we have configured the puppetserver beyond the initial port
       # and restarted the service (all done via puppet), it won't be running on
@@ -93,20 +111,24 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     num_runs = 4
     info("Running puppet agent without tags #{num_runs} times...", 'cyan')
     pupcmd = 'puppet agent --onetime --no-daemonize --no-show_diff --verbose --no-splay ' \
+             '--detailed-exitcodes ' \
              "--environment=#{Simp::Cli::BOOTSTRAP_PUPPET_ENV} " \
              "--agent_disabled_lockfile=#{agent_lockfile}"
     # This is ugly, but until we devise an intelligent way to determine when your system
     # is 'bootstrapped', we're going to run puppet in a loop.
+    final_run = nil
     (1..num_runs).each do |run_num|
       info("Standard agent run #{run_num}:", 'cyan')
-      track_output(pupcmd)
+      final_run = track_output(pupcmd)
     end
 
     unless @is_pe
       ensure_bootstrap_puppetserver_process_stopped
     end
 
-    print_closing_banner(linecounts)
+    check_final_agent_run(final_run)
+
+    print_closing_banner(tagged_runs)
 
     info('Re-enabling the non-bootstrap puppet agent', 'cyan')
     execute('puppet agent --enable')
@@ -622,10 +644,23 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     execute('puppetserver reload')
   end
 
-  def print_closing_banner(linecounts)
+  # Fails if the last standard agent run didn't apply a freshly compiled
+  # catalog, since the server would then not be fully configured
+  def check_final_agent_run(run)
+    return unless run.catalog_failed?
+
+    info('=== SIMP Bootstrap Failed! ===', 'red.bold', '')
+    error("The final puppet agent run did not apply a catalog from the puppetserver (exit code #{run.exitstatus.inspect}).")
+    error('This server has NOT been fully configured. Do not reboot it yet.')
+    error("#{@logfile.path} contains the errors from the puppet agent runs.")
+    fail('Fix the errors and re-run `simp bootstrap`.')
+  end
+
+  def print_closing_banner(tagged_runs)
     info('=== SIMP Bootstrap Finished! ===', 'yellow', '')
     info("Duration of complete bootstrap: #{Time.at(Time.now - @start_time).utc.strftime('%H:%M:%S')}")
-    if !system('ps -C httpd > /dev/null 2>&1') && (linecounts.include?(-1) || (linecounts.uniq.length < linecounts.length))
+    linecounts = tagged_runs.map(&:linecount)
+    if !system('ps -C httpd > /dev/null 2>&1') && (tagged_runs.any? { |run| !run.successful? } || (linecounts.uniq.length < linecounts.length))
       warn('Warning: Primitive checks indicate there may have been issues', 'magenta')
     end
     info("#{@logfile.path} contains details of the bootstrap actions performed.", 'yellow')
@@ -651,12 +686,14 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     @logfile = File.open(@bootstrap_log, 'w')
   end
 
-  # Track a running process by following its STDOUT output
+  # Track a running process by following its output
   # Prints a '#' for each line of output
-  # returns -1 if error occurred, otherwise the line count if PTY.spawn succeeded
+  # returns an AgentRun with the line count, the exit status (nil if it could
+  # not be determined) and whether the output reported a catalog failure
   def track_output(command, port = nil)
     ensure_puppetserver_running(port)
-    successful = true
+    exitstatus = nil
+    catalog_error = false
 
     debug('#' * 80, nil, '')
     debug("Starting #{command}\n")
@@ -668,45 +705,49 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
     if @track
       info('Track => ', 'cyan')
       begin
-        ::PTY.spawn(command) do |read, _write, _pid|
+        ::PTY.spawn(command) do |read, _write, pid|
           begin
             read.each do |line|
               print('#'.send(col.first)) unless @verbose
               col.rotate!
               debug(line)
               linecount += 1
+              catalog_error ||= line.match?(CATALOG_ERROR_REGEX)
             end
           rescue Errno::EIO
           end
+          exitstatus = Process.wait2(pid)[1].exitstatus
         end
       rescue PTY::ChildExited => e
         warn("#{command} exited unexpectedly:\n\t#{e.message}")
-        successful = false
       # FIXME: Pin down what exceptions are appropriate for this case!!!
       rescue StandardError
         # If we don't have a PTY, just run the command.
         debug('Running without a PTY!')
-        output = `#{command}`
+        output, status = Open3.capture2e(command)
         debug(output)
         linecount = output.split("\n").length
-        successful = false if $CHILD_STATUS != 0
+        exitstatus = status.exitstatus
+        catalog_error = output.match?(CATALOG_ERROR_REGEX)
       end
     else # don't track
       info('Running, please wait ... ')
       $stdout.flush
-      output = Simp::Cli::Utils.show_wait_spinner do
-        `#{command}`
+      output, status = Simp::Cli::Utils.show_wait_spinner do
+        Open3.capture2e(command)
       end
       debug(output)
       linecount = output.split("\n").length
-      successful = false if $CHILD_STATUS != 0
+      exitstatus = status.exitstatus
+      catalog_error = output.match?(CATALOG_ERROR_REGEX)
     end
     puts
     debug("\n#{command} - Done!")
     end_time = Time.now
     debug("Duration of Puppet run: #{end_time - start_time} seconds")
+    debug("Exit code of Puppet run: #{exitstatus.inspect}")
 
-    successful ? linecount : -1
+    AgentRun.new(linecount, exitstatus, catalog_error)
   end
 
   # Check various things on the host that could cause us trouble

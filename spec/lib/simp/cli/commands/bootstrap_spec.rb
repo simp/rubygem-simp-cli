@@ -67,4 +67,85 @@ describe 'Simp::Cli::Command::Bootstrap' do
       expect(@bootstrap.send(:validate_host_sanity)).to include('fully qualified hostname')
     end
   end
+
+  describe Simp::Cli::Commands::Bootstrap::AgentRun do
+    {
+      0 => { successful: true,  catalog_failed: false },
+      2 => { successful: true,  catalog_failed: false },
+      1 => { successful: false, catalog_failed: true },
+      4 => { successful: false, catalog_failed: false },
+      6 => { successful: false, catalog_failed: false },
+      nil => { successful: false, catalog_failed: true }
+    }.each do |exitstatus, expected|
+      it "reports exit code #{exitstatus.inspect} without a catalog error correctly" do
+        run = described_class.new(10, exitstatus, false)
+        expect(run.successful?).to eq(expected[:successful])
+        expect(run.catalog_failed?).to eq(expected[:catalog_failed])
+      end
+    end
+
+    it 'treats a run that fell back to the cached catalog as a catalog failure' do
+      expect(described_class.new(10, 6, true).catalog_failed?).to be true
+    end
+  end
+
+  describe '#track_output' do
+    before(:each) do
+      allow(@bootstrap).to receive(:ensure_puppetserver_running)
+    end
+
+    cached_catalog_cmd = 'echo "Info: Using configured environment"; ' \
+                         'echo "Error: Could not retrieve catalog from remote server: Error 500" >&2; ' \
+                         'echo "Info: Using cached catalog"; exit 6'
+
+    [true, false].each do |track|
+      context "with track=#{track}" do
+        before(:each) do
+          @bootstrap.instance_variable_set(:@track, track)
+        end
+
+        it 'returns the exit code and line count of a successful run' do
+          run = nil
+          expect { run = @bootstrap.send(:track_output, 'echo one; echo two; exit 2') }.to output.to_stdout
+          expect(run.exitstatus).to eq(2)
+          expect(run.linecount).to eq(2)
+          expect(run.catalog_error).to be false
+          expect(run.successful?).to be true
+        end
+
+        it 'detects a catalog retrieval failure reported on stderr' do
+          run = nil
+          expect { run = @bootstrap.send(:track_output, "sh -c '#{cached_catalog_cmd}'") }.to output.to_stdout
+          expect(run.exitstatus).to eq(6)
+          expect(run.linecount).to eq(3)
+          expect(run.catalog_failed?).to be true
+        end
+      end
+    end
+  end
+
+  describe '#check_final_agent_run' do
+    before(:each) do
+      @bootstrap.instance_variable_set(:@logfile, File.open(File::NULL, 'w'))
+    end
+
+    it 'succeeds when the final run applied a catalog' do
+      run = Simp::Cli::Commands::Bootstrap::AgentRun.new(10, 0, false)
+      expect { @bootstrap.send(:check_final_agent_run, run) }.not_to raise_error
+    end
+
+    it 'fails when the final run fell back to the cached catalog' do
+      run = Simp::Cli::Commands::Bootstrap::AgentRun.new(10, 4, true)
+      expect {
+        expect { @bootstrap.send(:check_final_agent_run, run) }.to raise_error(Simp::Cli::ProcessingError)
+      }.to output(%r{SIMP Bootstrap Failed!.*exit code 4.*NOT been fully configured.*/dev/null}m).to_stdout_from_any_process
+    end
+
+    it 'fails when the final run could not run at all' do
+      run = Simp::Cli::Commands::Bootstrap::AgentRun.new(10, 1, false)
+      expect {
+        expect { @bootstrap.send(:check_final_agent_run, run) }.to raise_error(Simp::Cli::ProcessingError)
+      }.to output(%r{exit code 1}).to_stdout_from_any_process
+    end
+  end
 end
