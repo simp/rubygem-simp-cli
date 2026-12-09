@@ -5,12 +5,8 @@ shared_examples 'puppetserver set up' do |server|
     it 'ensures hostname is set to a FQDN' do
       # FQDN fact seems to be correct even though all the places hostname must
       # be set may not be.
-      # FIXME hostnamectl?
       fqdn = fact_on(server, 'fqdn')
-      on(server, "hostname #{fqdn}")
-      on(server, "echo #{fqdn} > /etc/hostname")
-      on(server, "sed -i '/HOSTNAME/d' /etc/sysconfig/network")
-      on(server, "echo HOSTNAME=#{fqdn} >> /etc/sysconfig/network")
+      on(server, "hostnamectl set-hostname #{fqdn}")
     end
 
     it 'installs puppetserver' do

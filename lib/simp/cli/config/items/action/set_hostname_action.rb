@@ -23,28 +23,21 @@ module Simp::Cli::Config
       @applied_status = :failed
       @fqdn = get_item('cli::network::hostname').value
 
-      # TODO: replace this with 'puppet apply' + network::global
       info('Updating hostname')
-      success = execute("hostname #{@fqdn}")
+      if Facter::Core::Execution.which('hostnamectl')
+        # Sets both the transient hostname and the static one in /etc/hostname
+        success = execute("hostnamectl set-hostname #{@fqdn}")
+      else
+        success = execute("hostname #{@fqdn}")
 
-      if success
-        info('Updating /etc/sysconfig/network')
-        # only sed error is if file does not exist
-        success &&= execute("sed -i '/HOSTNAME/d' /etc/sysconfig/network")
-        success &&= execute("echo HOSTNAME=#{@fqdn} >> /etc/sysconfig/network")
-      end
-
-      if success
-        info('Updating /etc/hostname')
-        begin
-          File.open('/etc/hostname', 'w') { |fh| fh.puts(@fqdn) }
-        rescue Errno::EACCES
-          success = false
+        if success
+          info('Updating /etc/hostname')
+          begin
+            File.open('/etc/hostname', 'w') { |fh| fh.puts(@fqdn) }
+          rescue Errno::EACCES
+            success = false
+          end
         end
-      end
-
-      if success && Facter::Core::Execution.which('hostnamectl')
-        success &&= execute("hostnamectl set-hostname #{@fqdn}")
       end
 
       begin
@@ -58,14 +51,35 @@ module Simp::Cli::Config
         # with the new hostname, if the interface is configured via DHCP
         interface = get_item('cli::network::interface').value
         info("Restarting #{interface} interface to update domain info")
-        Simp::Cli::Utils.show_wait_spinner do
-          success &&= execute("/sbin/ifdown #{interface}; /sbin/ifup #{interface} && wait && sleep 10")
-        end
+        restart_interface(interface)
 
         # clear out any old networking-related facts
         Facter.clear
       end
       @applied_status = :succeeded if success
+    end
+
+    # Reconnect the NetworkManager connection that is active on +interface+,
+    # which renews its DHCP lease. Only the running state changes: no
+    # connection profile is created or modified. A failure only leaves the
+    # domain info out of date, so it is reported as a warning.
+    def restart_interface(interface)
+      nmcli = Facter::Core::Execution.which('nmcli')
+      # Empty when the device is unmanaged, disconnected or doesn't exist
+      uuid = run_command("#{nmcli} -g GENERAL.CON-UUID device show #{interface}", true)[:stdout].strip if nmcli
+
+      if uuid.nil? || uuid.empty?
+        warn("#{interface} has no active NetworkManager connection; not restarting it")
+        return
+      end
+
+      restarted = false
+      Simp::Cli::Utils.show_wait_spinner do
+        # nmcli waits for the activation to finish
+        restarted = execute("#{nmcli} connection up uuid #{uuid}")
+      end
+
+      warn("Failed to restart #{interface}; its domain info may be out of date") unless restarted
     end
 
     def apply_summary

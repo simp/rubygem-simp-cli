@@ -201,6 +201,16 @@ EOM
   final puppet agent run cannot retrieve a catalog from the puppetserver;
   previously it reported success even when every run fell back to the cached
   catalog
+- `simp config` no longer edits `/etc/sysconfig/network` when setting the
+  hostname. No package on EL8 or later provides that file, so the
+  "Set hostname" action failed and `simp config` stopped wherever it was
+  missing. The hostname is now set with `hostnamectl set-hostname`, falling
+  back to `hostname` and `/etc/hostname` when `hostnamectl` is unavailable
+- When the interface is configured via DHCP, `simp config` reconnects its
+  active NetworkManager connection (`nmcli connection up uuid <uuid>`)
+  instead of running `ifdown`/`ifup`, which EL10 does not provide. If
+  NetworkManager is not managing the interface, or the reconnect fails,
+  `simp config` warns and continues instead of stopping
 
 * Tue Aug 25 2026 Steven Pritchard <steve@sicura.us> - 8.0.0
 - Replace the legacy `puppet` gem runtime dependency with `openvox` >= 8,
