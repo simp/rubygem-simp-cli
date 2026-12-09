@@ -235,6 +235,17 @@ describe Simp::Cli::Config::Utils do
     it 'encrypts a known password and salt to the correct SHA-1 password hash' do
       expect(described_class.encrypt_openldap_hash('foo', "\xef\xb2\x2e\xac")).to eq '{SSHA}zxOLQEdncCJTMObl5s+y1N/Ydh3vsi6s'
     end
+
+    it 'takes the default salt from SecureRandom' do
+      expect(SecureRandom).to receive(:random_bytes).with(4).and_return((+"\xef\xb2\x2e\xac").b)
+      expect(described_class.encrypt_openldap_hash('foo')).to eq '{SSHA}zxOLQEdncCJTMObl5s+y1N/Ydh3vsi6s'
+    end
+
+    it 'generates a hash that check_openldap_password accepts' do
+      hash = described_class.encrypt_openldap_hash('foo')
+      expect(described_class.check_openldap_password('foo', hash)).to be true
+      expect(described_class.check_openldap_password('bar', hash)).to be false
+    end
   end
 
   describe '.validate_openldap_hash' do
