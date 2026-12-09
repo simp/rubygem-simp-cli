@@ -31,8 +31,8 @@ module Simp::Cli::Config
 
       {
         username => {
-          'seuser' => 'staff_u',
-          'mls_range' => 's0-s0:c0.c1023'
+          'selinux_user' => 'staff_u',
+          'selinux_mlsrange' => 's0-s0:c0.c1023'
         }
       }
     end

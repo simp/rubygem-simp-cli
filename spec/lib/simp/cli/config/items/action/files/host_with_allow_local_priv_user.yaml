@@ -21,8 +21,8 @@ pam::access::users:
 # SELinux login mapping configuration.
 selinux::login_resources:
   local_admin:
-    seuser: staff_u
-    mls_range: s0-s0:c0.c1023
+    selinux_user: staff_u
+    selinux_mlsrange: s0-s0:c0.c1023
 
 # === sudo::user_specifications ===
 # `sudo` user rules.

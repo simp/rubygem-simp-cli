@@ -352,7 +352,7 @@ shared_examples 'simp config operation' do |host, options|
         }
 
         adjustments['selinux::login_resources'] = {
-          opts[:priv_user][:name] => { 'seuser' => 'staff_u', 'mls_range' => 's0-s0:c0.c1023' }
+          opts[:priv_user][:name] => { 'selinux_user' => 'staff_u', 'selinux_mlsrange' => 's0-s0:c0.c1023' }
         }
 
         adjustments['sudo::user_specifications'] = {
