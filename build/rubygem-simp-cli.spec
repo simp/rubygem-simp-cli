@@ -44,7 +44,7 @@ end
 
 %global gemdir /usr/share/simp/ruby
 %global geminstdir %{gemdir}/gems/%{gemname}-%{version}
-%global cli_version 8.0.2
+%global cli_version 8.1.0
 %global highline_version 2.1.0
 
 # gem2ruby's method of installing gems into mocked build roots will blow up
@@ -189,6 +189,12 @@ EOM
 %doc %{gemdir}/doc
 
 %changelog
+* Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
+- `simp config` writes `selinux_user` and `selinux_mlsrange` for the local
+  privileged user's `selinux::login_resources` entry, instead of the
+  `seuser` and `mls_range` keys that simp-selinux 5.0.0 deprecates. The new
+  keys require simp-selinux 5.0.0 or later
+
 * Tue Dec 08 2026 Steven Pritchard <steve@sicura.us> - 8.0.2
 - Generate passwords (`simp config`, `simp passgen`) and OpenLDAP `{SSHA}`
   hash salts with SecureRandom instead of Kernel#rand
