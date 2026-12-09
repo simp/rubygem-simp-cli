@@ -74,6 +74,24 @@ describe Simp::Cli::ApplyUtils do
                                                          custom_opts)).to eq(success_result)
       end
 
+      it 'runs with --detailed-exitcodes and environment variables, and accepts exit code 2' do
+        cmd_regex = %r{^FOO=bar puppet apply --color=false --detailed-exitcodes --environment=production .*apply_manifest.pp$}
+        allow(Simp::Cli::ExecUtils).to receive(:run_command)
+          .with(cmd_regex).and_return(fail_result.merge(:exitstatus => 2))
+
+        result = described_class.apply_manifest_with_spawn(manifest, { :detailed_exitcodes => true, :env_vars => { 'FOO' => 'bar' } })
+        expect(result[:status]).to be true
+      end
+
+      it 'fails with --detailed-exitcodes when a resource fails (exit code 4)' do
+        allow(Simp::Cli::ExecUtils).to receive(:run_command)
+          .and_return(success_result.merge(:status => false, :exitstatus => 4))
+
+        expect {
+          described_class.apply_manifest_with_spawn(manifest, { :detailed_exitcodes => true })
+        }.to raise_error(Simp::Cli::ProcessingError)
+      end
+
       it 'returns apply result when apply fails and :fail option is false' do
         cmd_regex = %r{^#{Regexp.escape(apply_cmd_prefix)} .*apply_manifest.pp$}
         allow(Simp::Cli::ExecUtils).to receive(:run_command)

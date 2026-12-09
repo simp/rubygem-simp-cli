@@ -29,8 +29,8 @@ Layout/LineLength:
   AllowedPatterns:
   # embedded GRUB password hashes in test data
   - grub\.pbkdf2\.sha512
-  # generated single-line puppet apply commands in test expectations
-  - 'network::eth\{'
+  # generated nm::connection content in test expectations
+  - "'connection' => \\{"
 Layout/SpaceAroundMethodCallOperator:
   Enabled: true
 Lint/RaiseException:

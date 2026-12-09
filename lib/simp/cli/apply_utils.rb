@@ -25,6 +25,12 @@ module Simp::Cli::ApplyUtils
   #             manifest has logic to detect and report a specific failure.
   #  * :puppet_config - Hash of Puppet configuration to set for the
   #            command.  Defaults to {}.
+  #  * :detailed_exitcodes - Whether to run puppet apply with
+  #            --detailed-exitcodes, so that a resource failure fails the
+  #            apply.  Exit codes 0 (no changes) and 2 (changes) count as
+  #            success.  Defaults to false.
+  #  * :env_vars - Hash of environment variables to set for the command.
+  #            Defaults to {}.
   #  * :title - Brief description of operation. Used in the exception
   #             message when apply fails and :fail is true.
   #             Defaults to 'puppet apply' when unspecified.
@@ -50,12 +56,14 @@ module Simp::Cli::ApplyUtils
       manifest_file = File.join(dir, 'apply_manifest.pp')
       File.open(manifest_file, 'w') { |file| file.puts manifest }
       puppet_apply = [
+        options.fetch(:env_vars, {}).map { |var, value| "#{var}=#{value}" },
         'puppet apply',
         '--color=false',
+        ('--detailed-exitcodes' if options[:detailed_exitcodes]),
         "--environment=#{options[:env]}",
         options[:puppet_config].map { |cfg, value| "--#{cfg}=#{value}" }.join(' '),
         manifest_file,
-      ].join(' ')
+      ].flatten.compact.join(' ')
 
       cmd = nil
       cmd = if options[:group]
@@ -69,6 +77,7 @@ module Simp::Cli::ApplyUtils
       # run_command(), we will have to duplicate the command debug logging here.
       logger&.debug("Executing: #{cmd}")
       result = Simp::Cli::ExecUtils.run_command(cmd)
+      result[:status] = [0, 2].include?(result[:exitstatus]) if options[:detailed_exitcodes]
     end
 
     if logger

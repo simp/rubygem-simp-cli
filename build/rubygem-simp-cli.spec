@@ -75,9 +75,9 @@ Recommends: libpwquality
 Recommends: net-tools
 Recommends: policycoreutils
 Recommends: procps-ng
-Recommends: pupmod-herculesteam-augeasproviders_grub >= 3.0.1
+Recommends: pupmod-puppet-augeasproviders_grub >= 6.0.1
 Recommends: pupmod-simp-simp_grub >= 0.2.1
-Recommends: pupmod-simp-network >= 6.0.3
+Recommends: pupmod-simp-nm >= 0.5.0
 Recommends: pupmod-simp-resolv >= 0.1.1
 Recommends: pupmod-simp-simplib >= 3.11.1
 Recommends: (openvox-agent >= 8 or puppet-agent >= 7.20.0)
@@ -102,9 +102,9 @@ Requires: libpwquality
 Requires: net-tools
 Requires: policycoreutils
 Requires: procps-ng
-Requires: pupmod-herculesteam-augeasproviders_grub >= 3.0.1
+Requires: pupmod-puppet-augeasproviders_grub >= 6.0.1
 Requires: pupmod-simp-simp_grub >= 0.2.1
-Requires: pupmod-simp-network >= 6.0.3
+Requires: pupmod-simp-nm >= 0.5.0
 Requires: pupmod-simp-resolv >= 0.1.1
 Requires: pupmod-simp-simplib >= 3.11.1
 Requires: (openvox-agent >= 8 or puppet-agent >= 7.20.0)
@@ -195,6 +195,28 @@ EOM
 - Generated passwords can now include the last character of each character
   set (`9` and `~`), and no longer alternate between alphanumeric and
   special characters in a fixed pattern
+- `simp config` configures the network interface with a NetworkManager
+  keyfile profile (`nm::connection` from pupmod-simp-nm) instead of
+  `network::eth` from the archived pupmod-simp-network, whose ifcfg files
+  EL10 does not read
+  - An active keyfile profile is rewritten in place with only its IPv4
+    settings changed
+  - An active ifcfg profile is replaced by a keyfile with the same name,
+    UUID and IPv6 settings
+  - Other saved profiles bound to the interface are removed, so that only
+    one profile remains for it
+  - A new profile leaves IPv6 to the kernel (`ipv6.method=ignore`)
+  - Static configurations also put the DNS servers and search domains in
+    the profile
+  - NetworkManager is installed and started if it is not already running
+  - Only ethernet devices that are not ports of a bond, bridge or team can
+    be configured
+  - The configuration step fails if any Puppet resource fails, or if the
+    interface does not come up with an address (the configured one, for
+    a static configuration)
+- Require pupmod-simp-nm instead of pupmod-simp-network, and
+  pupmod-puppet-augeasproviders_grub instead of
+  pupmod-herculesteam-augeasproviders_grub
 
 * Tue Dec 08 2026 Mike Riddle <mike@sicura.us> - 8.0.1
 - `simp bootstrap` now fails, with a pointer to the bootstrap log, when the
