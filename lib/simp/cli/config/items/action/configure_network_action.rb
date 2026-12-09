@@ -2,7 +2,7 @@
 
 require 'ipaddr'
 require 'shellwords'
-require 'tempfile'
+require 'simp/cli/apply_utils'
 require_relative '../action_item'
 require_relative '../data/cli_network_dhcp'
 require_relative '../data/cli_network_gateway'
@@ -17,11 +17,36 @@ module Simp; end
 class Simp::Cli; end
 
 module Simp::Cli::Config
-  # Configures the interface with a NetworkManager connection profile, using
+  # Configures the interface with a NetworkManager keyfile profile, using
   # nm::connection from pupmod-simp-nm
   class Item::ConfigureNetworkAction < ActionItem
     NM_CONNECTIONS_DIR = '/etc/NetworkManager/system-connections'
     IFCFG_DIR = '/etc/sysconfig/network-scripts'
+    UUID_REGEX = %r{\h{8}-\h{4}-\h{4}-\h{4}-\h{12}}.freeze
+
+    # A NetworkManager connection profile
+    Profile = Struct.new(:uuid, :id, :filename, :interface_name, :master, :slave_type, :mac_address,
+                         :ipv6_method, :ipv6_addresses, :ipv6_gateway, keyword_init: true) do
+      # Stored in a keyfile that NetworkManager reads from disk
+      def keyfile?
+        File.dirname(filename.to_s) == NM_CONNECTIONS_DIR
+      end
+
+      # Stored in an ifcfg file
+      def ifcfg?
+        File.dirname(filename.to_s) == IFCFG_DIR && File.basename(filename).start_with?('ifcfg-')
+      end
+
+      # Stored on disk (not only in /run)
+      def persistent?
+        keyfile? || ifcfg?
+      end
+
+      # A port of a bond, bridge or team
+      def port?
+        !master.to_s.empty? || !slave_type.to_s.empty?
+      end
+    end
 
     def initialize(puppet_env_info = DEFAULT_PUPPET_ENV_INFO)
       super
@@ -38,24 +63,27 @@ module Simp::Cli::Config
       dhcp       = get_item('cli::network::dhcp').value
       @interface = get_item('cli::network::interface').value
 
-      profile = active_profile(@interface)
-      if profile[:type] && (profile[:type] != 'ethernet')
-        error("#{@interface} is a NetworkManager '#{profile[:type]}' device. " \
-              "'simp config' can only configure ethernet devices; configure it " \
-              "with nmcli and re-run 'simp config' with cli::network::set_up_nic=false.", [:RED])
-        return
-      end
+      device = nm_device(@interface)
+      return unless supported_device?(device)
 
       if dhcp == 'static'
         ipaddress = get_item('cli::network::ipaddress').value
         netmask   = get_item('cli::network::netmask').value
         gateway   = get_item('cli::network::gateway').value
-        ipv4      = { 'method' => 'manual', 'address1' => "#{ipaddress}/#{prefix_length(netmask)},#{gateway}" }
-        manifest  = connection_manifest(profile, ipv4) + resolv_manifest
+        ipv4      = { 'method' => 'manual', 'address1' => "#{ipaddress}/#{prefix_length(netmask)},#{gateway}" }.merge(dns_settings)
       else
         ipaddress = nil
-        manifest  = connection_manifest(profile, { 'method' => 'auto' })
+        ipv4      = { 'method' => 'auto' }
       end
+
+      begin
+        plan = connection_plan(device, ipv4)
+      rescue SystemCallError => e
+        error("Failed to read the NetworkManager profile of #{@interface}: #{e.message}", [:RED])
+        return
+      end
+      manifest = connection_manifest(plan)
+      manifest += "#{resolv_manifest}Nm::Connection[#{puppet_value(plan[:title])}] -> Class['resolv']\n" if ipaddress
 
       result = Simp::Cli::Utils.show_wait_spinner do
         apply_manifest(manifest)
@@ -63,8 +91,7 @@ module Simp::Cli::Config
 
       # Applying the profile re-activated the interface, which renders our
       # networking facts obsolete. Clear them out, so the latest facts are
-      # used, and make sure the interface came up with an address: a failed
-      # activation doesn't fail 'puppet apply'.
+      # used, and make sure the interface came up with the address.
       Facter.clear
       actual_ipaddress = Facter.value("ipaddress_#{@interface}")
       if actual_ipaddress.nil? || actual_ipaddress.empty?
@@ -82,101 +109,281 @@ module Simp::Cli::Config
       "Configuration of #{@interface || 'a'} network interface #{@applied_status}"
     end
 
-    # The device type and active connection profile of +interface+, as
-    # NetworkManager reports them:
+    # What NetworkManager knows about +interface+ and the profiles that can
+    # be activated on it, or nil when NetworkManager isn't running or doesn't
+    # know the device:
     #
-    # +:type+::     device type (e.g. 'ethernet'), or nil if unknown
-    # +:uuid+::     UUID of the active profile, or nil if there is none
-    # +:id+::       connection id (name) of the active profile
-    # +:filename+:: file the active profile is stored in
-    #
-    # All values are nil when NetworkManager isn't running or doesn't know the
-    # device.
-    def active_profile(interface)
-      profile = { type: nil, uuid: nil, id: nil, filename: nil }
+    # +:type+::     device type, e.g. 'ethernet'
+    # +:active+::   the Profile active on the device, or nil
+    # +:profiles+:: Hash of UUID to Profile of every profile that can be
+    #               activated on the device, the active one included
+    # +:ids+::      Hash of UUID to id of every profile on the host
+    def nm_device(interface)
       nmcli = Facter::Core::Execution.which('nmcli')
-      return profile unless nmcli
+      return nil unless nmcli
 
-      device = nmcli_values(nmcli, 'GENERAL.TYPE,GENERAL.CON-UUID', 'device', 'show', interface)
-      profile[:type] = device[0]
-      profile[:uuid] = device[1]
-      return profile unless profile[:uuid]
+      fields = nmcli_fields(nmcli, 'GENERAL.TYPE,GENERAL.CON-UUID,CONNECTIONS.AVAILABLE-CONNECTIONS', 'device', 'show', interface)
+      return nil if fields.empty?
 
-      profile[:id] = nmcli_values(nmcli, 'connection.id', 'connection', 'show', 'uuid', profile[:uuid])[0]
+      type        = fields.find { |name, _| name == 'GENERAL.TYPE' }&.last
+      active_uuid = fields.find { |name, _| name == 'GENERAL.CON-UUID' }&.last.to_s
+      uuids = fields.select { |name, _| name.start_with?('CONNECTIONS.AVAILABLE-CONNECTIONS') }
+                    .map { |_, value| value[UUID_REGEX] }
+      uuids << active_uuid unless active_uuid.empty?
+      uuids = uuids.compact.uniq
 
-      run_command("#{nmcli} -g UUID,FILENAME connection show", true)[:stdout].each_line do |line|
-        uuid, filename = line.chomp.split(':', 2)
-        if uuid == profile[:uuid]
-          profile[:filename] = unescape_nmcli(filename)
-          break
+      # One listing of every profile gives the ids and files
+      ids = {}
+      filenames = {}
+      run_command("#{nmcli} -t -f UUID,NAME,FILENAME connection show", true)[:stdout].each_line do |line|
+        uuid, id, filename = split_nmcli_line(line.chomp)
+        next unless uuid&.match?(UUID_REGEX)
+
+        ids[uuid] = id
+        filenames[uuid] = filename
+      end
+
+      profiles = profile_details(nmcli, uuids).each_with_object({}) do |profile, hash|
+        profile.id = ids[profile.uuid]
+        profile.filename = filenames[profile.uuid]
+        hash[profile.uuid] = profile
+      end
+
+      { type: type, active: profiles[active_uuid], profiles: profiles, ids: ids }
+    end
+
+    # The settings simp config needs from each of the +uuids+ profiles, from
+    # a single nmcli call
+    def profile_details(nmcli, uuids)
+      return [] if uuids.empty?
+
+      fields = 'connection.uuid,connection.interface-name,connection.master,connection.slave-type,' \
+               '802-3-ethernet.mac-address,ipv6.method,ipv6.addresses,ipv6.gateway'
+      selectors = uuids.flat_map { |uuid| ['uuid', uuid] }
+
+      profiles = []
+      nmcli_fields(nmcli, fields, 'connection', 'show', *selectors).each do |name, value|
+        profiles << Profile.new(uuid: value) if name == 'connection.uuid'
+        next if profiles.empty?
+
+        profile = profiles.last
+        case name
+        when 'connection.interface-name' then profile.interface_name = value
+        when 'connection.master' then profile.master = value
+        when 'connection.slave-type' then profile.slave_type = value
+        when '802-3-ethernet.mac-address' then profile.mac_address = value
+        when 'ipv6.method' then profile.ipv6_method = value
+        when 'ipv6.addresses' then profile.ipv6_addresses = value.split(%r{\s*,\s*}).reject(&:empty?)
+        when 'ipv6.gateway' then profile.ipv6_gateway = value
+        end
+      end
+      profiles
+    end
+
+    # [name, value] pairs from `nmcli -t -f <fields> ...` output, which prints
+    # each field as 'name:value' on its own line, without escaping the value
+    def nmcli_fields(nmcli, fields, *args)
+      command = [nmcli, '-t', '-f', fields, *args].shelljoin
+      run_command(command, true)[:stdout].each_line.map { |line| line.chomp.split(':', 2) }.select { |pair| pair.size == 2 }
+    end
+
+    # Splits a line of nmcli's terse, multi-column output on ':', removing the
+    # '\' it escapes ':' and '\' with
+    def split_nmcli_line(line)
+      fields = [+'']
+      escaped = false
+      line.each_char do |char|
+        if escaped
+          fields.last << char
+          escaped = false
+        elsif char == '\\'
+          escaped = true
+        elsif char == ':'
+          fields << +''
+        else
+          fields.last << char
+        end
+      end
+      fields
+    end
+
+    # Refuses devices simp config can't configure
+    def supported_device?(device)
+      return true if device.nil?
+
+      if device[:type] != 'ethernet'
+        error("#{@interface} is a NetworkManager '#{device[:type]}' device. " \
+              "'simp config' can only configure ethernet devices; configure it " \
+              "with nmcli and re-run 'simp config' with cli::network::set_up_nic=false.", [:RED])
+        return false
+      end
+
+      if device[:active]&.port?
+        error("#{@interface} is a port of #{device[:active].master}. 'simp config' can't configure " \
+              'it without taking it out of its controller; configure the controller with nmcli and ' \
+              "re-run 'simp config' with cli::network::set_up_nic=false.", [:RED])
+        return false
+      end
+
+      true
+    end
+
+    # Decides which profile to write and which profiles to remove, so the
+    # interface ends up with one profile:
+    #
+    # - An active keyfile profile is rewritten with only its IPv4 settings
+    #   changed, and bound to the interface by name if it isn't bound by name
+    #   or MAC address. A keyfile without the .nmconnection extension moves to
+    #   one with it.
+    # - An active ifcfg profile is replaced by a keyfile with the same id and
+    #   UUID, carrying its IPv6 settings over.
+    # - Otherwise a keyfile named after the interface is written, carrying
+    #   over the IPv6 settings of the active profile, if there is one. Without
+    #   one, IPv6 is left to the kernel ('ignore').
+    #
+    # Every other persistent profile bound to the interface (by name or MAC
+    # address) is removed. When NetworkManager isn't running, that is every
+    # ifcfg file for the interface.
+    #
+    # Returns a Hash with the +:title+ and +:content+ of the nm::connection,
+    # the +:id+ to activate, and the files to +:remove+.
+    def connection_plan(device, ipv4)
+      active = device && device[:active]
+      source = active if active&.persistent?
+
+      if source&.keyfile?
+        title   = File.basename(source.filename, '.nmconnection')
+        id      = source.id
+        content = read_keyfile(source.filename)
+        content['ipv4'] = (content['ipv4'] || {}).reject { |key, _| ipv4_key_replaced?(key, ipv4) }.merge(ipv4)
+        # A profile bound to neither a name nor a MAC address could come up on
+        # another device
+        connection = content['connection'] ||= {}
+        if connection['interface-name'].to_s.empty? && content.dig('ethernet', 'mac-address').to_s.empty?
+          connection['interface-name'] = keyfile_escape(@interface)
+        end
+      else
+        title = @interface
+        id = source&.id || unused_id(device)
+        connection = { 'id' => keyfile_escape(id) }
+        connection['uuid'] = source.uuid if source
+        connection['type'] = 'ethernet'
+        connection['interface-name'] = keyfile_escape(@interface)
+        content = {
+          'connection' => connection,
+          'ethernet' => {},
+          'ipv4' => ipv4,
+          'ipv6' => ipv6_settings(active)
+        }
+      end
+
+      target = File.join(NM_CONNECTIONS_DIR, "#{title}.nmconnection")
+      { title: title, id: id, content: content, remove: (competing_files(device) - [target]).sort }
+    end
+
+    # Whether an existing ipv4 +key+ is replaced by the new +ipv4+ settings
+    def ipv4_key_replaced?(key, ipv4)
+      ipv4.key?(key) || ['addresses', 'gateway'].include?(key) || key.match?(%r{\Aaddress\d+\z})
+    end
+
+    # IPv6 settings for a new keyfile: those of +profile+, or 'ignore'
+    def ipv6_settings(profile)
+      method = profile&.ipv6_method.to_s
+      return { 'method' => 'ignore' } if method.empty?
+
+      settings = { 'method' => method }
+      if method == 'manual'
+        profile.ipv6_addresses.to_a.each_with_index { |address, i| settings["address#{i + 1}"] = address }
+        settings['gateway'] = profile.ipv6_gateway unless profile.ipv6_gateway.to_s.empty?
+      end
+      settings
+    end
+
+    # The interface name as the id of a new profile, unless another profile
+    # that stays has that id
+    def unused_id(device)
+      return @interface unless device
+
+      removed = competing_files(device)
+      taken = device[:ids].reject { |uuid, _| removed.include?(device[:profiles][uuid]&.filename) }.values
+      taken.include?(@interface) ? "simp-#{@interface}" : @interface
+    end
+
+    # Files of the persistent profiles bound to the interface
+    def competing_files(device)
+      unless device
+        return Dir.glob(File.join(IFCFG_DIR, 'ifcfg-*')).select do |file|
+          File.readlines(file).any? { |line| line.match?(%r{\A\s*DEVICE=(["']?)#{Regexp.escape(@interface)}\1\s*\z}) }
+        rescue SystemCallError
+          false
         end
       end
 
-      profile
-    end
-
-    # Values of +fields+ from an `nmcli -g` command, one per output line, with
-    # nil for an empty value
-    def nmcli_values(nmcli, fields, *args)
-      command = [nmcli, '-g', fields, *args].shelljoin
-      run_command(command, true)[:stdout].split("\n").map do |value|
-        value = unescape_nmcli(value.strip)
-        value.empty? ? nil : value
+      bound = device[:profiles].values.select do |profile|
+        profile.persistent? && (profile == device[:active] ||
+          profile.interface_name == @interface || !profile.mac_address.to_s.empty?)
       end
+      bound.map(&:filename)
     end
 
-    # nmcli's terse output escapes ':' and '\' with '\'
-    def unescape_nmcli(value)
-      value.to_s.gsub(%r{\\(.)}, '\1')
-    end
+    # The sections and settings of a keyfile, as written in the file, so they
+    # are written back unchanged (including their escaping)
+    def read_keyfile(path)
+      content = {}
+      section = nil
+      File.readlines(path, chomp: true).each do |line|
+        next if line.strip.empty? || line.lstrip.start_with?('#')
 
-    # The nm::connection resource for the interface, re-using the active
-    # profile where it can, so the interface doesn't end up with two profiles
-    # competing for it:
-    #
-    # - A keyfile profile is rewritten in place, keeping its file name, id and
-    #   UUID.
-    # - An ifcfg profile is replaced by a keyfile with the same id and UUID,
-    #   and its ifcfg file is removed.
-    # - Otherwise (no active profile, or one that isn't stored on disk), a
-    #   keyfile named after the interface is written, and any
-    #   ifcfg-<interface> file is removed.
-    #
-    # The profile is activated, so the new settings take effect.
-    def connection_manifest(profile, ipv4)
-      title = @interface
-      replaces_ifcfg = @interface
-      connection = {
-        'id' => @interface,
-        'type' => 'ethernet',
-        'interface-name' => @interface
-      }
-
-      filename = profile[:filename].to_s
-      if profile[:uuid] && File.dirname(filename) == NM_CONNECTIONS_DIR && filename.end_with?('.nmconnection')
-        title = File.basename(filename, '.nmconnection')
-        connection['id'] = profile[:id] if profile[:id]
-        connection['uuid'] = profile[:uuid]
-      elsif profile[:uuid] && File.dirname(filename) == IFCFG_DIR && File.basename(filename).start_with?('ifcfg-')
-        replaces_ifcfg = File.basename(filename).delete_prefix('ifcfg-')
-        connection['id'] = profile[:id] if profile[:id]
-        connection['uuid'] = profile[:uuid]
+        if (match = line.strip.match(%r{\A\[(.+)\]\z}))
+          section = content[match[1]] ||= {}
+        elsif section && (match = line.match(%r{\A\s*([^=]*[^=\s])\s*=\s*(.*)\z}))
+          section[match[1]] = match[2]
+        end
       end
+      content
+    end
 
-      content = {
-        'connection' => connection,
-        'ethernet' => {},
-        'ipv4' => ipv4,
-        'ipv6' => { 'method' => 'auto' }
-      }
+    # A string escaped as a keyfile value
+    def keyfile_escape(value)
+      value.to_s.gsub(%r{[\\\n\t\r]}, '\\' => '\\\\', "\n" => '\\n', "\t" => '\\t', "\r" => '\\r').sub(%r{\A }, '\\s')
+    end
 
-      <<~MANIFEST
-        nm::connection { #{puppet_value(title)}:
-          content        => #{puppet_value(content)},
-          activate       => true,
-          replaces_ifcfg => #{puppet_value(replaces_ifcfg)},
+    # DNS settings for a static profile, so NetworkManager writes the same
+    # resolv.conf as the resolv class
+    def dns_settings
+      hostname    = get_item('cli::network::hostname').value
+      dns_servers = Array(get_item('simp_options::dns::servers').value)
+      dns_search  = Array(get_item('simp_options::dns::search').value)
+
+      servers = dns_servers.select { |server| IPAddr.new(server).ipv4? rescue false } # rubocop:disable Style/RescueModifier
+      search  = (dns_search + [hostname.split('.')[1..].join('.')]).reject(&:empty?).uniq.sort
+
+      settings = {}
+      settings['dns'] = "#{servers.join(';')};" unless servers.empty?
+      settings['dns-search'] = "#{search.map { |domain| keyfile_escape(domain) }.join(';')};" unless search.empty?
+      settings
+    end
+
+    def connection_manifest(plan)
+      manifest = <<~MANIFEST
+        nm::connection { #{puppet_value(plan[:title])}:
+          content       => #{puppet_value(plan[:content])},
+          connection_id => #{puppet_value(plan[:id])},
+          activate      => true,
         }
       MANIFEST
+
+      keyfile = File.join(NM_CONNECTIONS_DIR, "#{plan[:title]}.nmconnection")
+      plan[:remove].each do |file|
+        manifest += <<~MANIFEST
+          file { #{puppet_value(file)}:
+            ensure  => absent,
+            require => File[#{puppet_value(keyfile)}],
+            notify  => Exec['nmcli conn reload'],
+          }
+        MANIFEST
+      end
+      manifest
     end
 
     def resolv_manifest
@@ -213,18 +420,26 @@ module Simp::Cli::Config
       IPAddr.new(netmask).to_i.to_s(2).count('1')
     end
 
-    # Apply +manifest+ with 'puppet apply', from a file, so that no value in
-    # it is interpreted by the shell
+    # Applies +manifest+ with --detailed-exitcodes, so a failed resource
+    # fails the step, and reports the errors
     def apply_manifest(manifest)
-      debug("Applying:\n#{manifest}")
-      Tempfile.create(['simp_config_network', '.pp']) do |file|
-        file.write(manifest)
-        file.close
-
-        # NOTE: the "FACTER_ipaddress=XXX" helps puppet avoid a fatal error that
-        #       occurs in the core ipaddress fact on offline systems.
-        execute("FACTER_ipaddress=XXX #{@puppet_apply_cmd} #{file.path.shellescape}")
-      end
+      Simp::Cli::ApplyUtils.apply_manifest_with_spawn(
+        manifest,
+        {
+          env: @puppet_env_info[:puppet_env],
+          puppet_config: @puppet_apply_config,
+          detailed_exitcodes: true,
+          # Helps puppet avoid a fatal error that occurs in the core
+          # ipaddress fact on offline systems
+          env_vars: { 'FACTER_ipaddress' => 'XXX' },
+          title: "Configuring #{@interface}"
+        },
+        logger,
+      )
+      true
+    rescue Simp::Cli::ProcessingError => e
+      error(e.message, [:RED])
+      false
     end
   end
 end

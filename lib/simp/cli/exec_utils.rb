@@ -9,7 +9,7 @@ class Simp::Cli; end
 
 module Simp::Cli::ExecUtils
   # Execute a command in a child process, log failure and return
-  # a hash with the command status, stdout and stderr.
+  # a hash with the command status, stdout, stderr and exit code.
   #
   # +command+:  Command to be executed
   #
@@ -30,16 +30,16 @@ module Simp::Cli::ExecUtils
     require 'open3'
     stdout, stderr, ps = Open3.capture3(command)
 
-    return { :status => true, :stdout => stdout, :stderr => stderr } if ignore_failure
+    return { :status => true, :stdout => stdout, :stderr => stderr, :exitstatus => ps.exitstatus } if ignore_failure
 
     if ps.success?
-      { :status => true, :stdout => stdout, :stderr => stderr }
+      { :status => true, :stdout => stdout, :stderr => stderr, :exitstatus => ps.exitstatus }
     else
       logger&.error("\n[#{command}] failed with exit status #{ps.exitstatus}:".red)
       stderr.split("\n").each do |line|
         logger&.error(((' ' * 2) + line).red)
       end
-      { :status => false, :stdout => stdout, :stderr => stderr }
+      { :status => false, :stdout => stdout, :stderr => stderr, :exitstatus => ps.exitstatus }
     end
   end
 

@@ -105,10 +105,13 @@ module Simp::Cli::Config
         module_path += ":#{Simp::Cli::SIMP_MODULES_INSTALL_PATH}"
       end
       # FIXME: allow puppet digest algorithm to be configurable
+      @puppet_apply_config = {
+        'modulepath' => module_path,
+        'digest_algorithm' => Simp::Cli::PUPPET_DIGEST_ALGORITHM
+      }
       @puppet_apply_cmd = [
         'puppet apply',
-        "--modulepath=#{module_path}",
-        "--digest_algorithm=#{Simp::Cli::PUPPET_DIGEST_ALGORITHM}",
+        *@puppet_apply_config.map { |cfg, value| "--#{cfg}=#{value}" },
       ].join(' ')
     end
 

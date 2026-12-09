@@ -63,6 +63,11 @@ describe Simp::Cli::ExecUtils do
       expect(@logger.debug_msgs[0]).to eq "Executing: #{command}"
     end
 
+    it 'returns the exit code' do
+      expect(described_class.run_command("sh -c 'exit 0'")[:exitstatus]).to eq 0
+      expect(described_class.run_command("sh -c 'exit 2'", true)[:exitstatus]).to eq 2
+    end
+
     it 'returns failed status when command fails and ignore_failure is false' do
       command = 'ls /some/missing/path1 /some/missing/path2'
       expect(described_class.run_command(command)[:status]).to be false

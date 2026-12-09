@@ -199,14 +199,21 @@ EOM
   keyfile profile (`nm::connection` from pupmod-simp-nm) instead of
   `network::eth` from the archived pupmod-simp-network, whose ifcfg files
   EL10 does not read
-  - The interface's active profile is rewritten in place, keeping its name
-    and UUID; settings other than the IPv4 configuration are not kept, and
-    IPv6 is set to automatic
-  - An ifcfg profile is replaced by a keyfile and its ifcfg file is removed
+  - An active keyfile profile is rewritten in place with only its IPv4
+    settings changed
+  - An active ifcfg profile is replaced by a keyfile with the same name,
+    UUID and IPv6 settings
+  - Other saved profiles bound to the interface are removed, so that only
+    one profile remains for it
+  - A new profile leaves IPv6 to the kernel (`ipv6.method=ignore`)
+  - Static configurations also put the DNS servers and search domains in
+    the profile
   - NetworkManager is installed and started if it is not already running
-  - Only ethernet devices can be configured
-  - The configuration step fails if a static interface does not come up
-    with the configured address
+  - Only ethernet devices that are not ports of a bond, bridge or team can
+    be configured
+  - The configuration step fails if any Puppet resource fails, or if the
+    interface does not come up with an address (the configured one, for
+    a static configuration)
 - Require pupmod-simp-nm instead of pupmod-simp-network, and
   pupmod-puppet-augeasproviders_grub instead of
   pupmod-herculesteam-augeasproviders_grub
