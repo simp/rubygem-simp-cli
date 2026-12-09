@@ -1,5 +1,6 @@
 .*.sw?
 /coverage
+/log
 /dist
 /pkg
 /src

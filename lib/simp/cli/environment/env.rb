@@ -19,7 +19,7 @@ module Simp::Cli::Environment
     def initialize(type, name, opts)
       unless Simp::Cli::Utils::REGEXP_PUPPET_ENV_NAME.match?(name)
         raise(ArgumentError, "ERROR: Illegal environment name: '#{name}'" \
-                             "\n\nSee: https://puppet.com/docs/puppet/6.4/environments_creating.html#concept-5441")
+                             "\n\nSee: https://docs.openvoxproject.org/openvox/latest/environments_creating.html")
       end
 
       @type = type

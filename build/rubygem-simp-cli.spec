@@ -211,6 +211,11 @@ EOM
   instead of running `ifdown`/`ifup`, which EL10 does not provide. If
   NetworkManager is not managing the interface, or the reconnect fails,
   `simp config` warns and continues instead of stopping
+- Point `simp config`, `simp bootstrap` and `simp environment` messages at
+  the OpenVox documentation instead of docs.puppet.com
+- Reword the `simp bootstrap` lock message written by `simp config` for
+  EL8 and later (BaseOS/AppStream) and for repositories set up outside
+  the SIMP ISO
 
 * Tue Aug 25 2026 Steven Pritchard <steve@sicura.us> - 8.0.0
 - Replace the legacy `puppet` gem runtime dependency with `openvox` >= 8,
