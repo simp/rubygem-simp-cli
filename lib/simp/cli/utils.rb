@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'English'
+require 'securerandom'
 
 require 'simp/cli/errors'
 require 'highline'
@@ -126,6 +127,11 @@ module Simp::Cli::Utils
   # - Special treatment of the beginning and ending characters: Forced to be
   #   alphanumeric when complex_only is false (historical reasons?).
   #
+  # Every character is chosen with SecureRandom.  When both alphanumeric and
+  # special characters are in use, each character other than the first and
+  # last is chosen uniformly from both sets combined, and a password of 3 or
+  # more characters always contains at least one special character.
+  #
   # @param length Length of the new password.
   #
   # @param complexity Specifies the types of characters to be used in the
@@ -166,40 +172,11 @@ module Simp::Cli::Utils
       specific_charlist = (' '..'/').to_a + ('['..'`').to_a + ('{'..'~').to_a
     end
 
-    charlists = if specific_charlist.nil?
-                  [default_charlist]
-                elsif complex_only == true
-                  [specific_charlist]
-                else
-                  [default_charlist, specific_charlist]
-
-                end
-
     password = ''
     begin
       Timeout.timeout(timeout_seconds) do
         begin
-          index = 0
-          Integer(length).times do |_i|
-            password += charlists[index][rand(charlists[index].length - 1)]
-            index += 1
-            index = 0 if index == charlists.length
-          end
-
-          unless complex_only || specific_charlist.nil?
-            # Ensure that the password does not start or end with a special
-            # character.
-            # (Beginning char will always be alphanumeric in current
-            # implementation above, but leaving the check in place in case
-            # the implementation changes.)
-            if specific_charlist.include?(password[0].chr)
-              password[0] = default_charlist[rand(default_charlist.length - 1)]
-            end
-
-            if specific_charlist.include?(password[-1].chr)
-              password[-1] = default_charlist[rand(default_charlist.length - 1)]
-            end
-          end
+          password = random_password(Integer(length), default_charlist, specific_charlist, complex_only)
 
           validate_password(password) if validate
         rescue Simp::Cli::PasswordError
@@ -214,6 +191,50 @@ module Simp::Cli::Utils
     end
 
     password
+  end
+
+  # Build one candidate password for generate_password
+  #
+  # Every character is chosen with SecureRandom, uniformly from the
+  # characters allowed at its position:
+  #
+  # * Only `specific_charlist` when `complex_only` is true, or only
+  #   `default_charlist` when `specific_charlist` is nil.
+  # * Otherwise the first and last characters come from `default_charlist`
+  #   and the others from both lists combined.  When the password is at
+  #   least 3 characters long, candidates without a character from
+  #   `specific_charlist` are discarded, so the result always contains both
+  #   classes.
+  #
+  # @param length [Integer] Length of the password
+  # @param default_charlist [Array<String>] Alphanumeric characters
+  # @param specific_charlist [Array<String>, nil] Special characters
+  # @param complex_only [Boolean] Use only `specific_charlist`
+  #
+  # @return [String] Candidate password (not validated)
+  #
+  def random_password(length, default_charlist, specific_charlist, complex_only)
+    return random_chars(default_charlist, length) if specific_charlist.nil?
+    return random_chars(specific_charlist, length) if complex_only
+    return random_chars(default_charlist, length) if length < 3
+
+    all_chars = default_charlist + specific_charlist
+    loop do
+      middle = random_chars(all_chars, length - 2)
+      next unless middle.each_char.any? { |c| specific_charlist.include?(c) }
+
+      return random_chars(default_charlist, 1) + middle + random_chars(default_charlist, 1)
+    end
+  end
+
+  # @param charlist [Array<String>] Characters to choose from
+  # @param count [Integer] Number of characters to choose
+  #
+  # @return [String] `count` characters chosen uniformly from `charlist`
+  #   with SecureRandom
+  #
+  def random_chars(charlist, count)
+    Array.new([count, 0].max) { charlist[SecureRandom.random_number(charlist.length)] }.join
   end
 
   # Add custom facts to the Facter search path and then reload the facts
