@@ -44,7 +44,7 @@ end
 
 %global gemdir /usr/share/simp/ruby
 %global geminstdir %{gemdir}/gems/%{gemname}-%{version}
-%global cli_version 8.1.0
+%global cli_version 8.1.1
 %global highline_version 2.1.0
 
 # gem2ruby's method of installing gems into mocked build roots will blow up
@@ -189,6 +189,17 @@ EOM
 %doc %{gemdir}/doc
 
 %changelog
+* Mon Dec 14 2026 Mike Riddle <mike@sicura.us> - 8.1.1
+- `simp config` no longer says that an empty `useradd::securetty` blocks
+  `root` logins at the console, and the `simp bootstrap` lock file no
+  longer says that SIMP disables them. On EL8 and later the PAM stacks
+  don't load `pam_securetty`, so `/etc/securetty` doesn't restrict
+  console logins
+- `simp config` and the lock file now say that SIMP's `pam::access` rules
+  deny logins to every regular user that no rule allows, rather than that
+  SIMP disables remote logins, or ssh logins for all users including
+  `root`
+
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local
   privileged user's `selinux::login_resources` entry, instead of the

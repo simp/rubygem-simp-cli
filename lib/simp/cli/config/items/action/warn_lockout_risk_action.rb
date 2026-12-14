@@ -22,35 +22,20 @@ module Simp::Cli::Config
       @warning_message = <<DOC
 
 #{'#' * 72}
-By default, SIMP:
+By default, SIMP denies logins to every regular user unless a `pam::access`
+rule allows them.
 
-  * Disables remote logins for all users.
-  * Disables `root` logins at the console.
-
-If one of the following scenarios applies, you MUST enable `sudo` and `ssh`
-access for a local user. If you do not do this, you may lose access to your
-system.
-
-SCENARIO 1:
-
-  Console access is available, but not allowed, for `root` and no other user
-  account is available.
-
-    * This generally occurs when SIMP is installed from RPM and the user
-      accepts `simp config`'s default value for `useradd:securetty`
-      (an empty array).
-
-SCENARIO 2:
+`simp config` did not configure a privileged local user, so it has created
+this lock file, which prevents `simp bootstrap` from progressing. Before you
+bootstrap, you MUST enable `sudo` and `ssh` access for a local user if the
+following applies. If you do not do this, you may lose access to your system.
 
   Console access is not available and the administrative user's `ssh`
   access has not yet been enabled permanently via Puppet.
 
     * This generally occurs when SIMP is installed from RPM on cloud systems.
 
-In either of these scenarios, `simp config` will create this lock file which
-prevents `simp bootstrap` from progressing.
-
-This remainder of this document provides instructions on ensuring that a local
+The remainder of this document provides instructions on ensuring that a local
 user has the appropriate level of system access.
 
 --------------------------
