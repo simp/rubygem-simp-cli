@@ -22,7 +22,8 @@ module Simp::Cli::Config
       @warning_message = <<DOC
 
 #{'#' * 72}
-By default, SIMP disables remote logins for all users.
+By default, SIMP denies logins to every user other than `root` unless a
+`pam::access` rule allows them.
 
 `simp config` did not configure a privileged local user, so it has created
 this lock file, which prevents `simp bootstrap` from progressing. Before you

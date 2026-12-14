@@ -195,6 +195,9 @@ EOM
   longer says that SIMP disables them. On EL8 and later the PAM stacks
   don't load `pam_securetty`, so `/etc/securetty` doesn't restrict
   console logins
+- `simp config` and the lock file now say that SIMP's `pam::access` rules
+  deny logins to every user other than `root` that no rule allows, rather
+  than that SIMP disables remote logins for all users
 
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local
