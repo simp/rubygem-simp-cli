@@ -9,6 +9,20 @@ describe Simp::Cli::Config::Item::WarnLockoutRiskAction do
     @ci.silent = true # uncomment out this line to see log message
   end
 
+  describe '#warning_message' do
+    it 'does not claim that SIMP disables root logins at the console' do
+      expect(@ci.warning_message).not_to include('at the console')
+      expect(@ci.warning_message).not_to include('securetty')
+      expect(@ci.warning_message).not_to include('SCENARIO')
+    end
+
+    it 'describes the no-console scenario' do
+      expect(@ci.warning_message).to match(%r{^By default, SIMP disables remote logins for all users\.$})
+      expect(@ci.warning_message).to match(%r{^  Console access is not available and the administrative user's `ssh`$})
+      expect(@ci.warning_message).to include('installed from RPM on cloud systems.')
+    end
+  end
+
   describe '#apply' do
     before :each do
       @tmp_dir         = Dir.mktmpdir(File.basename(__FILE__))

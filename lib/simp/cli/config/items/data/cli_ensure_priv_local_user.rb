@@ -14,10 +14,9 @@ module Simp::Cli::Config
         Whether to configure a privileged local user to prevent server lockout
         after bootstrap.
 
-        SIMP by default disables remote logins for all users and disables `root`
-        logins at the console. So, after bootstrap, you are very likely to lose
-        access to this system, **unless** you configure a local user to have
-        `sudo` and `ssh` access.
+        SIMP by default disables remote logins for all users. So, after
+        bootstrap, you are very likely to lose remote access to this system,
+        **unless** you configure a local user to have `sudo` and `ssh` access.
 
         Enter 'yes' if want to configure a local user to have `sudo` and `ssh`
         access after bootstrap.

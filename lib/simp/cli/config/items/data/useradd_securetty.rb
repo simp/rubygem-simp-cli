@@ -10,31 +10,32 @@ module Simp::Cli::Config
     def initialize(puppet_env_info = DEFAULT_PUPPET_ENV_INFO)
       super
       @key         = 'useradd::securetty'
-      @description = %{A list of TTYs for which the root user can login.
+      @description = %(A list of TTYs to write to /etc/securetty.
 
-When useradd::securetty is an empty list, the system will satisfy FISMA
-regulations, which require root login via any TTY (including the console)
-to be disabled.  For some systems, the inability to login as root via the
-console is problematic.  In that case, you may wish to include at least
-tty0 to the list of allowed TTYs, despite the security risk.
-}
+/etc/securetty lists the TTYs on which root may log in, but only services
+whose PAM stack loads pam_securetty check it.  On EL8 and later, neither
+the default PAM stacks nor the ones SIMP manages load pam_securetty, so
+this list does not restrict root logins at the console.
+
+An empty list writes an empty /etc/securetty, which denies root login on
+every TTY to any service that does check the file.
+)
       @allow_empty_list = true
-      @warning1 = %(IMPORTANT: An empty #{@key} will prevent root login from any TTY.)
-      @warning2 = %(      >>> This includes logging in from the console <<<)
+      @warning1 = %(NOTE: An empty #{@key} writes an empty /etc/securetty.)
+      @warning2 = %(      Only services that check the file deny root login on every TTY.)
     end
 
     def get_recommended_value
       []
     end
 
-    # Warn user about root tty lockout, which is the most secure system
-    # behavior, but perhaps unexpected.
+    # Tell the user what an empty list writes to /etc/securetty
     def validate(list)
       if (list.is_a?(Array) || list.is_a?(String)) && list.empty?
         notice("#{@warning1}\n", [:YELLOW], @warning2, [:YELLOW, :BOLD])
 
         # if the value is not pre-assigned, pause to give the user time
-        # to think about the impact of not specifying NTP servers
+        # to read the note
         pause(:notice) if @value.nil?
       end
       super
