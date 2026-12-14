@@ -17,7 +17,7 @@ describe Simp::Cli::Config::Item::WarnLockoutRiskAction do
     end
 
     it 'describes the no-console scenario' do
-      expect(@ci.warning_message).to match(%r{^By default, SIMP denies logins to every user other than `root` unless a$})
+      expect(@ci.warning_message).to match(%r{^By default, SIMP denies logins to every regular user unless a `pam::access`$})
       expect(@ci.warning_message).to match(%r{^  Console access is not available and the administrative user's `ssh`$})
       expect(@ci.warning_message).to include('installed from RPM on cloud systems.')
     end

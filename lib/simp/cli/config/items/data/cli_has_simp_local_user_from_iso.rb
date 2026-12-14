@@ -15,11 +15,11 @@ module Simp::Cli::Config
         Whether the server has the local 'simp' user created by
         an ISO install.
 
-        Per security policy, SIMP, by default, disables login via ssh for all
-        users, including 'root'.  So, to prevent lockout in systems for which
-        console access is not available and the administrative user's ssh
-        access has not yet been enabled, the SIMP ISO installation creates a
-        local user, 'simp', for which su and ssh privileges will be enabled
+        By default, SIMP denies logins to every regular user unless a
+        `pam::access` rule allows them. So, to prevent lockout in systems for
+        which console access is not available and the administrative user's
+        ssh access has not yet been enabled, the SIMP ISO installation creates
+        a local user, 'simp', for which su and ssh privileges will be enabled
         via the simp::server manifest, when SIMP is bootstrapped.
       EOM
       @data_type = :internal # don't persist this as it needs to be
