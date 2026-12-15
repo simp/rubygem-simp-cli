@@ -38,7 +38,6 @@ def generate_simp_input_accepting_defaults(ask_if_ready = true, os_major = '8')
 
   input_io                        <<
     "\n"                          << # log servers
-    "\n"                          << # securetty list
     "\n"                          << # ensure a privileged local user
     "simpadmin\n"                 << # privileged local user
     "P@ssw0rdP@ssw0rd!\n"         << # simpadmin password
@@ -71,7 +70,6 @@ def generate_simp_lite_input_setting_values
     "no\n"                        << # SIMP is not LDAP server
     "1.2.3.11\n"                  << # log servers
     "1.2.3.12\n"                  << # failover log servers
-    "tty0\n"                      << # securetty list
     "yes\n"                       << # ensure a privileged local user
     "local_admin\n"               << # used 'local_admin' as local username
     "P@ssw0rdP@ssw0rd!\n"         << # local_admin password
@@ -105,7 +103,6 @@ def generate_poss_input_setting_values
     "no\n"                << # use SSSD
     "1.2.3.11\n"          << # log servers
     "1.2.3.12\n"          << # failover log servers
-    "tty0\n"              << # securetty list
     "no\n"                   # do not ensure a privileged local user
   input_io.rewind
   input_io

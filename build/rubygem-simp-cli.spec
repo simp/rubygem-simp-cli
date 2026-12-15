@@ -189,12 +189,13 @@ EOM
 %doc %{gemdir}/doc
 
 %changelog
-* Mon Dec 14 2026 Mike Riddle <mike@sicura.us> - 8.1.1
-- `simp config` no longer says that an empty `useradd::securetty` blocks
-  `root` logins at the console, and the `simp bootstrap` lock file no
-  longer says that SIMP disables them. On EL8 and later the PAM stacks
-  don't load `pam_securetty`, so `/etc/securetty` doesn't restrict
-  console logins
+* Tue Dec 15 2026 Mike Riddle <mike@sicura.us> - 8.1.1
+- `simp config` no longer asks for `useradd::securetty` or writes it to
+  Hiera, and ignores it in existing answers files. On EL8 and later the PAM
+  stacks don't load `pam_securetty`, so the setting had no effect. To keep
+  managing `/etc/securetty`, set the `useradd` module's parameters in Hiera
+- The `simp bootstrap` lock file no longer says that SIMP disables `root`
+  logins at the console
 - `simp config` and the lock file now say that SIMP's `pam::access` rules
   deny logins to every regular user that no rule allows, rather than that
   SIMP disables remote logins, or ssh logins for all users including

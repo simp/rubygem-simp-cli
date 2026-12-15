@@ -39,4 +39,5 @@ simp_options::trusted_nets:
   - "1.2.3.0/24"
 sssd::domains_entries:
   LDAP: {}
+# No longer a `simp config` item; must be ignored when present in old answers files
 useradd::securetty: []
