@@ -205,6 +205,9 @@ EOM
   it finds no other valid hostname, the `cli::network::hostname` prompt has no
   default, and runs with queries disabled fail. Answers files that contain the
   placeholder must be changed to the server's real FQDN
+- `simp config` also rejects the placeholder hostname for
+  `simp_options::puppet::server` and `simp_options::puppet::ca`, so that
+  reusing an answers file from an earlier run can't leave them set to it
 
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local
