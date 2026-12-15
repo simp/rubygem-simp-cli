@@ -255,9 +255,7 @@ shared_examples 'simp config operation' do |host, options|
       'simp_options::syslog::log_servers' => opts[:logservers],
 
       # Skip this because it is depends upon the host network
-      'simp_options::trusted_nets' => 'SKIP',
-
-      'useradd::securetty' => []
+      'simp_options::trusted_nets' => 'SKIP'
     }
 
     if opts[:ldap_server]

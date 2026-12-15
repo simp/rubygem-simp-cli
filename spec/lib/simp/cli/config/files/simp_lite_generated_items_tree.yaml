@@ -126,7 +126,6 @@
 - GenerateCertificatesAction
 
 # ==== User actions ====
-- UseraddSecuretty
 - CliHasSimpLocalUserFromIso          SKIPQUERY SILENT: # don't ever prompt, just discover current value
    false:
     - CliEnsurePrivLocalUser:
