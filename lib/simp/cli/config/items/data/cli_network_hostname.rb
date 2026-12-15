@@ -8,6 +8,10 @@ class Simp::Cli; end
 
 module Simp::Cli::Config
   class Item::CliNetworkHostname < Item
+    # Hostname the SIMP ISO kickstarts give a newly installed system. It must
+    # be replaced, so it is neither accepted nor recommended.
+    PLACEHOLDER_HOSTNAME = 'puppet.change.me'
+
     def initialize(puppet_env_info = DEFAULT_PUPPET_ENV_INFO)
       super
       @key         = 'cli::network::hostname'
@@ -19,9 +23,15 @@ This *MUST* contain a domain. Simple hostnames are not allowed.'
     end
 
     def validate(x)
-      Simp::Cli::Config::Utils.validate_fqdn x
+      Simp::Cli::Config::Utils.validate_fqdn(x) && !placeholder?(x)
     end
 
+    def not_valid_message
+      "Enter the server's real FQDN, including its domain. " \
+        "The placeholder '#{PLACEHOLDER_HOSTNAME}' is not accepted."
+    end
+
+    # Returns nil, i.e. no default, when no valid hostname can be found
     def get_recommended_value
       # FIXME: The 'fqdn' fact used for the os_value is not very sophisticated.
       # Specifically, it doesn't tell us the network hostname associated
@@ -39,9 +49,16 @@ This *MUST* contain a domain. Simple hostnames are not allowed.'
         end
       end
 
-      network_hostname ||= (validate(os_value) ? os_value : 'puppet.change.me')
+      network_hostname ||= os_value if validate(os_value)
 
       network_hostname
+    end
+
+    private
+
+    # DNS names are case-insensitive and may end with the root '.'
+    def placeholder?(hostname)
+      hostname.downcase.chomp('.') == PLACEHOLDER_HOSTNAME
     end
   end
 end

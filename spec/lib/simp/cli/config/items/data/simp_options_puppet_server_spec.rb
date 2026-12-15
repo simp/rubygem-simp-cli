@@ -12,7 +12,7 @@ describe Simp::Cli::Config::Item::SimpOptionsPuppetServer do
   describe '#validate' do
     it 'validates fqdns' do
       expect(@ci.validate('puppet')).to be true
-      expect(@ci.validate('puppet.change.me')).to be true
+      expect(@ci.validate('puppet.test.local')).to be true
     end
 
     it "doesn't validate bad fqdns" do
