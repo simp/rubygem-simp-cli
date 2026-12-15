@@ -19,9 +19,16 @@ This *MUST* contain a domain. Simple hostnames are not allowed.'
     end
 
     def validate(x)
-      Simp::Cli::Config::Utils.validate_fqdn x
+      Simp::Cli::Config::Utils.validate_fqdn(x) &&
+        !Simp::Cli::Config::Utils.placeholder_hostname?(x)
     end
 
+    def not_valid_message
+      "Enter the server's real FQDN, including its domain. " \
+        "The placeholder '#{Simp::Cli::Config::Utils::PLACEHOLDER_HOSTNAME}' is not accepted."
+    end
+
+    # Returns nil, i.e. no default, when no valid hostname can be found
     def get_recommended_value
       # FIXME: The 'fqdn' fact used for the os_value is not very sophisticated.
       # Specifically, it doesn't tell us the network hostname associated
@@ -39,7 +46,7 @@ This *MUST* contain a domain. Simple hostnames are not allowed.'
         end
       end
 
-      network_hostname ||= (validate(os_value) ? os_value : 'puppet.change.me')
+      network_hostname ||= os_value if validate(os_value)
 
       network_hostname
     end

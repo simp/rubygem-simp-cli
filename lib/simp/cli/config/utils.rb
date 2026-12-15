@@ -14,6 +14,10 @@ class Simp::Cli::Config::Utils
 
   SHA512_CRYPT_UNSUPPORTED_MSG = "This system's crypt(3) does not support SHA-512 password hashes"
 
+  # Hostname the SIMP ISO kickstarts give a newly installed system. It must be
+  # replaced with the server's real FQDN.
+  PLACEHOLDER_HOSTNAME = 'puppet.change.me'
+
   # LDAP Distinguished Name grammar (RFC 4514), used by validate_ldap_dn.
   #
   # * Attribute types are names (case-insensitive) or numeric OIDs.
@@ -59,6 +63,12 @@ class Simp::Cli::Config::Utils
                 ([A-Za-z0-9]{2}|[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9])\.?
               )$}
       ((fqdn =~ regex) ? true : false)
+    end
+
+    # Whether hostname is PLACEHOLDER_HOSTNAME. DNS names are case-insensitive
+    # and may end with the root '.'.
+    def placeholder_hostname?(hostname)
+      hostname.to_s.downcase.chomp('.') == PLACEHOLDER_HOSTNAME
     end
 
     # Validate an LDAP Distinguished Name against LDAP_DN_REGEX.

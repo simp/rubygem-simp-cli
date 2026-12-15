@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative '../item'
+require_relative '../../utils'
 
 module Simp; end
 class Simp::Cli; end
@@ -17,7 +18,11 @@ module Simp::Cli::Config
       Puppet.settings.setting('server').value
     end
 
+    # The placeholder can be left in an answers file from an earlier run, in
+    # which this value was derived from cli::network::hostname.
     def validate(x)
+      return false if Simp::Cli::Config::Utils.placeholder_hostname?(x)
+
       Simp::Cli::Config::Utils.validate_hostname(x) ||
         Simp::Cli::Config::Utils.validate_fqdn(x)
     end

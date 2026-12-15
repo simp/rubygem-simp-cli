@@ -200,6 +200,14 @@ EOM
   deny logins to every regular user that no rule allows, rather than that
   SIMP disables remote logins, or ssh logins for all users including
   `root`
+- `simp config` no longer accepts or recommends the placeholder hostname
+  `puppet.change.me`, which the SIMP ISO gives a newly installed server. When
+  it finds no other valid hostname, the `cli::network::hostname` prompt has no
+  default, and runs with queries disabled fail. Answers files that contain the
+  placeholder must be changed to the server's real FQDN
+- `simp config` also rejects the placeholder hostname for
+  `simp_options::puppet::server` and `simp_options::puppet::ca`, so that
+  reusing an answers file from an earlier run can't leave them set to it
 
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local
