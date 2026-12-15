@@ -208,6 +208,10 @@ EOM
 - `simp config` also rejects the placeholder hostname for
   `simp_options::puppet::server` and `simp_options::puppet::ca`, so that
   reusing an answers file from an earlier run can't leave them set to it
+- `simp config` offers to keep the GRUB password set by the OS installer or
+  `grub2-setpassword`, as the default, instead of replacing it with a
+  generated one. With `--force-defaults` it keeps that password without
+  asking. This doesn't apply when `simp_grub::admin` is not `root`
 
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local

@@ -64,8 +64,8 @@
 # ==== General server setup actions and related configuration ====
 - CliSetGrubPassword:
    true:
+    - SimpGrubAdmin              SKIPQUERY SILENT # default is correct; SimpGrubPassword uses it
     - SimpGrubPassword
-    - SimpGrubAdmin              SKIPQUERY SILENT # default is correct
     - SetServerGrubConfigAction
     - AddSimpGrubClassToServerAction
 - SimpRunLevel                   SKIPQUERY SILENT # default is correct; needed for compliance mapping

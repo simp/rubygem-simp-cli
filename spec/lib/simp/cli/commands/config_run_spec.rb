@@ -71,6 +71,12 @@ describe 'Simp::Cli::Command::Config#run', :stub_sha512_crypt do
     }
   end
 
+  def stub_user_cfg_password(hash)
+    allow(Simp::Cli::Config::Item::SimpGrubPassword).to receive(:new).and_wrap_original do |original, *args|
+      original.call(*args).tap { |item| allow(item).to receive(:read_user_cfg_password).and_return(hash) }
+    end
+  end
+
   before(:each) do
     @tmp_dir = Dir.mktmpdir(File.basename(__FILE__))
 
@@ -78,6 +84,9 @@ describe 'Simp::Cli::Command::Config#run', :stub_sha512_crypt do
     facts.each_key do |fact_name|
       allow(Facter).to receive(:value).with(fact_name).and_return(facts[fact_name])
     end
+
+    # Don't let a GRUB password on the test host change the prompts
+    stub_user_cfg_password(nil)
 
     # Needed to ensure we execute expected decision tree paths
     iso_repo = '/etc/yum.repos.d/simp_filesystem.repo'
@@ -797,6 +806,35 @@ describe 'Simp::Cli::Command::Config#run', :stub_sha512_crypt do
                      '--disable-queries'])
       }.to raise_error(Simp::Cli::ProcessingError,
                        "FATAL: No valid answer found for 'simp_grub::password'")
+    end
+
+    context 'when user.cfg has a GRUB password' do
+      let(:grub_hash) { 'grub.pbkdf2.sha512.10000.ABCD.1234' }
+      let(:args) do
+        ['-o', @answers_output_file,
+         '--force-defaults', '-l', @log_file, '--dry-run',
+         '--disable-queries',
+         'cli::local_priv_user=simpadmin',
+         'cli::local_priv_user_password=$6$l69r7t36$WZxDVhvdMZeuL0vRvOrSLMKWxxQbuK1j8t0vaEq3BW913hjOJhRNTxqlKzDflPW7ULPwkBa6xdfcca2BlGoq/.']
+      end
+
+      before :each do
+        stub_user_cfg_password(grub_hash)
+      end
+
+      it 'keeps it when --disable-queries and --force-defaults' do
+        @config.run(args)
+        expect(YAML.load_file(@answers_output_file)).to include(
+          'simp_grub::password' => grub_hash,
+          'simp_grub::admin' => 'root',
+        )
+      end
+
+      it 'does not use it for another GRUB user' do
+        expect { @config.run(args + ['simp_grub::admin=grubadmin']) }.to raise_error(
+          Simp::Cli::ProcessingError, "FATAL: No valid answer found for 'simp_grub::password'"
+        )
+      end
     end
 
     it 'raises an exception when --disable-queries and input KEY=VALUE has an invalid value' do
