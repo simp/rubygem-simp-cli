@@ -89,6 +89,22 @@ describe 'Simp::Cli::Command::Bootstrap' do
     end
   end
 
+  describe '#bootstrap_java_args' do
+    let(:java_args) { @bootstrap.send(:bootstrap_java_args, '/var/cache/pserver_tmp').split }
+
+    it 'takes the JVM out of FIPS mode on both Java 21 and Java 25' do
+      expect(java_args).to include('-Dcom.redhat.fips=false', '-Dredhat.crypto-policies=false')
+    end
+
+    it "keeps the system's crypto policy" do
+      expect(java_args).to include('-Djava.security.properties=/etc/crypto-policies/back-ends/java.config')
+    end
+
+    it 'sets the memory and the temporary directory' do
+      expect(java_args).to include('-Xms2g', '-Xmx2g', '-Djava.io.tmpdir=/var/cache/pserver_tmp')
+    end
+  end
+
   describe '#track_output' do
     before(:each) do
       allow(@bootstrap).to receive(:ensure_puppetserver_running)

@@ -212,6 +212,9 @@ EOM
   `grub2-setpassword`, as the default, instead of replacing it with a
   generated one. With `--force-defaults` it keeps that password without
   asking. This doesn't apply when `simp_grub::admin` is not `root`
+- Fixed `simp bootstrap` failing to start puppetserver on a system in FIPS
+  mode with Java 25, which ignores `-Dcom.redhat.fips=false`. `JAVA_ARGS` now
+  also has the option that Java 25 reads, and loads the system's crypto policy
 
 * Wed Dec 09 2026 Mike Riddle <mike@sicura.us> - 8.1.0
 - `simp config` writes `selinux_user` and `selinux_mlsrange` for the local

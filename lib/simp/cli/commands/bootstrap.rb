@@ -206,6 +206,24 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
          "#{Simp::Cli::BOOTSTRAP_START_LOCK_FILE} is solved and that file is removed.")
   end
 
+  # JAVA_ARGS for the bootstrap puppetserver
+  #
+  # puppetserver does not start with its JVM in FIPS mode, so take the JVM out of
+  # FIPS mode but keep the system's crypto policy.
+  def bootstrap_java_args(tmpdir)
+    [
+      '-Xms2g',
+      '-Xmx2g',
+      # Read by Java 21, ignored by Java 25
+      '-Dcom.redhat.fips=false',
+      # Read by Java 25, ignored by Java 21. This also turns off the system's
+      # crypto policy, so load the policy explicitly.
+      '-Dredhat.crypto-policies=false',
+      '-Djava.security.properties=/etc/crypto-policies/back-ends/java.config',
+      "-Djava.io.tmpdir=#{tmpdir}",
+    ].join(' ')
+  end
+
   # Configure an initial, bootstrap puppetserver service listening on 8150
   # - Many of our modules depend on server_facts, which require a running puppetserver.
   #   Otherwise, puppet applys would suffice.
@@ -258,13 +276,7 @@ class Simp::Cli::Commands::Bootstrap < Simp::Cli::Commands::Command
       FileUtils.chown(vardir_stat.uid, vardir_stat.gid, server_conf_tmp)
       FileUtils.chmod(vardir_stat.mode & 0o777, server_conf_tmp)
 
-      java_args = [
-        '-Xms2g',
-        '-Xmx2g',
-        # Do not use the native FIPS libraries
-        '-Dcom.redhat.fips=false',
-        %(-Djava.io.tmpdir=#{server_conf_tmp}),
-      ].join(' ')
+      java_args = bootstrap_java_args(server_conf_tmp)
 
       `grep -q '^JAVA_ARGS' /etc/sysconfig/puppetserver`
 
